@@ -1,0 +1,45 @@
+import { DatabaseService } from '../database/database.service.js';
+import type { CreateAdminDto } from './dto/create-admin.dto.js';
+import type { UpdateAdminDto } from './dto/update-admin.dto.js';
+import type { UpdatePatientDto } from './dto/update-patient.dto.js';
+import type { UpdateSalesOfficerDto } from './dto/update-sales-officer.dto.js';
+import type { RejectPharmacyDto } from './dto/reject-pharmacy.dto.js';
+import type { CreatePharmacyDto } from './dto/create-pharmacy.dto.js';
+import type { UpdatePharmacyDto } from './dto/update-pharmacy.dto.js';
+import type { CreatePatientDto } from './dto/create-patient.dto.js';
+import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
+export declare class AdminService {
+    private readonly db;
+    private readonly logger;
+    constructor(db: DatabaseService);
+    logActivity(adminId: number, action: string, targetType?: string, targetId?: number, details?: object): Promise<void>;
+    getDashboardStats(): Promise<ApiResponse>;
+    listPatients(search?: string, status?: string, page?: number, limit?: number): Promise<ApiResponse>;
+    getPatient(id: number): Promise<ApiResponse>;
+    updatePatient(id: number, dto: UpdatePatientDto): Promise<ApiResponse>;
+    togglePatientStatus(id: number): Promise<ApiResponse>;
+    createPatient(dto: CreatePatientDto, adminId: number): Promise<ApiResponse>;
+    listPharmacies(search?: string, status?: string, page?: number, limit?: number): Promise<ApiResponse>;
+    getPharmacy(id: number): Promise<ApiResponse>;
+    updatePharmacy(pharmacyId: number, dto: UpdatePharmacyDto, adminId: number): Promise<ApiResponse>;
+    togglePharmacyStatus(pharmacyId: number, adminId: number): Promise<ApiResponse>;
+    approvePharmacy(pharmacyId: number, adminId: number): Promise<ApiResponse>;
+    rejectPharmacy(pharmacyId: number, adminId: number, dto: RejectPharmacyDto): Promise<ApiResponse>;
+    getPharmacyCertificatePath(pharmacyId: number, type: string): Promise<string | null>;
+    createPharmacy(dto: CreatePharmacyDto, adminId: number): Promise<ApiResponse>;
+    listAdmins(): Promise<ApiResponse>;
+    createAdmin(dto: CreateAdminDto, createdBy: number): Promise<ApiResponse>;
+    updateOwnProfile(adminId: number, dto: UpdateAdminDto): Promise<ApiResponse>;
+    toggleAdminStatus(id: number, currentAdminId: number): Promise<ApiResponse>;
+    updateSalesOfficerProfile(salesOfficerId: number, dto: UpdateSalesOfficerDto, performedByAdminId: number): Promise<ApiResponse>;
+    transferSalesOfficer(salesOfficerId: number, targetPharmacyId: number, performedByAdminId: number): Promise<ApiResponse>;
+    getSystemOverviewReport(): Promise<ApiResponse>;
+    getPharmacyActivities(pharmacyId: number, query?: {
+        action?: string;
+        employeeId?: number;
+        startDate?: string;
+        endDate?: string;
+        page?: number;
+        limit?: number;
+    }): Promise<ApiResponse>;
+}

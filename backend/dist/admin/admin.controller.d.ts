@@ -1,0 +1,37 @@
+import type { Response } from 'express';
+import { AdminService } from './admin.service.js';
+import { CreateAdminDto } from './dto/create-admin.dto.js';
+import { RejectPharmacyDto } from './dto/reject-pharmacy.dto.js';
+import { UpdatePatientDto } from './dto/update-patient.dto.js';
+import { UpdateSalesOfficerDto } from './dto/update-sales-officer.dto.js';
+import { TransferSalesOfficerDto } from './dto/transfer-sales-officer.dto.js';
+import { CreatePharmacyDto } from './dto/create-pharmacy.dto.js';
+import { UpdatePharmacyDto } from './dto/update-pharmacy.dto.js';
+import { CreatePatientDto } from './dto/create-patient.dto.js';
+import { QueryActivityDto } from '../staff/dto/query-activity.dto.js';
+import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
+import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
+export declare class AdminController {
+    private readonly adminService;
+    constructor(adminService: AdminService);
+    getDashboardStats(): Promise<ApiResponse>;
+    listPatients(search?: string, status?: string, page?: string, limit?: string): Promise<ApiResponse>;
+    getPatient(id: number): Promise<ApiResponse>;
+    updatePatient(id: number, dto: UpdatePatientDto): Promise<ApiResponse>;
+    togglePatientStatus(id: number): Promise<ApiResponse>;
+    createPatient(dto: CreatePatientDto, user: JwtPayload): Promise<ApiResponse>;
+    listPharmacies(search?: string, status?: string, page?: string, limit?: string): Promise<ApiResponse>;
+    getPharmacy(id: number): Promise<ApiResponse>;
+    approvePharmacy(id: number, user: JwtPayload): Promise<ApiResponse>;
+    rejectPharmacy(id: number, dto: RejectPharmacyDto, user: JwtPayload): Promise<ApiResponse>;
+    getPharmacyCertificate(id: number, type: string, res: Response): Promise<void>;
+    createPharmacy(dto: CreatePharmacyDto, user: JwtPayload): Promise<ApiResponse>;
+    updatePharmacy(id: number, dto: UpdatePharmacyDto, user: JwtPayload): Promise<ApiResponse>;
+    togglePharmacyStatus(id: number, user: JwtPayload): Promise<ApiResponse>;
+    getPharmacyActivities(id: number, query: QueryActivityDto): Promise<ApiResponse>;
+    getSystemOverviewReport(): Promise<ApiResponse>;
+    listAdmins(): Promise<ApiResponse>;
+    createAdmin(dto: CreateAdminDto, user: JwtPayload): Promise<ApiResponse>;
+    updateSalesOfficer(id: number, dto: UpdateSalesOfficerDto, user: JwtPayload): Promise<ApiResponse>;
+    transferSalesOfficer(id: number, dto: TransferSalesOfficerDto, user: JwtPayload): Promise<ApiResponse>;
+}

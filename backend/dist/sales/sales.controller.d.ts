@@ -1,0 +1,30 @@
+import type { Response } from 'express';
+import { SalesService } from './sales.service.js';
+import { CreateSaleDto, VerifyPrescriptionDto } from './dto/create-sale.dto.js';
+import { CalculateBillDto } from './dto/calculate-bill.dto.js';
+import { QuerySalesDto } from './dto/query-sales.dto.js';
+import { RefundSaleDto } from './dto/refund-sale.dto.js';
+import { UpdateClaimDto } from './dto/update-claim.dto.js';
+import { RegisterSalePatientDto } from './dto/register-sale-patient.dto.js';
+import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
+import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
+export declare class SalesController {
+    private readonly salesService;
+    constructor(salesService: SalesService);
+    getDashboard(user: JwtPayload, period?: 'today' | 'week' | 'month' | 'custom', startDate?: string, endDate?: string, pharmacyId?: string): Promise<ApiResponse>;
+    searchMedicines(user: JwtPayload, query: string, pharmacyId?: string): Promise<ApiResponse>;
+    searchPatients(user: JwtPayload, query?: string, pharmacyId?: string): Promise<ApiResponse>;
+    registerWalkinPatient(user: JwtPayload, dto: RegisterSalePatientDto, pharmacyId?: string): Promise<ApiResponse>;
+    verifyPrescription(user: JwtPayload, dto: VerifyPrescriptionDto, pharmacyId?: string): Promise<ApiResponse>;
+    searchPrescriptions(user: JwtPayload, query?: string, pharmacyId?: string): Promise<ApiResponse>;
+    getInsuranceProviders(user: JwtPayload, pharmacyId?: string): Promise<ApiResponse>;
+    calculateBill(user: JwtPayload, dto: CalculateBillDto, pharmacyId?: string): Promise<ApiResponse>;
+    createSale(user: JwtPayload, dto: CreateSaleDto, pharmacyId?: string): Promise<ApiResponse>;
+    getSales(user: JwtPayload, query: QuerySalesDto, pharmacyId?: string): Promise<ApiResponse>;
+    getClaimsSummary(user: JwtPayload, pharmacyId?: string): Promise<ApiResponse>;
+    getClaims(user: JwtPayload, providerId?: string, status?: string, startDate?: string, endDate?: string, page?: string, limit?: string, pharmacyId?: string): Promise<ApiResponse>;
+    updateClaimStatus(user: JwtPayload, id: number, dto: UpdateClaimDto, pharmacyId?: string): Promise<ApiResponse>;
+    getReceipt(user: JwtPayload, id: number, res: Response, format?: 'json' | 'html', pharmacyId?: string): Promise<void>;
+    getSaleById(user: JwtPayload, id: number, pharmacyId?: string): Promise<ApiResponse>;
+    refundSale(user: JwtPayload, id: number, dto: RefundSaleDto, pharmacyId?: string): Promise<ApiResponse>;
+}

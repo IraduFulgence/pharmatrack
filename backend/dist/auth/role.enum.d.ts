@@ -1,0 +1,9 @@
+export declare enum Role {
+    ADMIN = "ADMIN",
+    SYSTEM_ADMIN = "SYSTEM_ADMIN",
+    PHARMACY_ADMIN = "PHARMACY_ADMIN",
+    PHARMACIST = "PHARMACIST",
+    STAFF = "STAFF",
+    PATIENT = "PATIENT",
+    SALES_OFFICER = "SALES_OFFICER"
+}

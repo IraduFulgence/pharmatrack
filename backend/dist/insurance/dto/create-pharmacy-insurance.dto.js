@@ -1,0 +1,44 @@
+var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
+    var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
+    if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
+    else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
+    return c > 3 && r && Object.defineProperty(target, key, r), r;
+};
+var __metadata = (this && this.__metadata) || function (k, v) {
+    if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
+};
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
+export class CreatePharmacyInsuranceDto {
+    pharmacyId;
+    insuranceId;
+    coveragePercentage;
+}
+__decorate([
+    IsOptional(),
+    IsNumber(),
+    ApiPropertyOptional({
+        description: 'Ignored: the pharmacy comes from the URL and your login. Kept so older clients still validate.',
+    }),
+    IsOptional(),
+    Type(() => Number),
+    IsInt(),
+    __metadata("design:type", Number)
+], CreatePharmacyInsuranceDto.prototype, "pharmacyId", void 0);
+__decorate([
+    ApiProperty({ example: 1, description: 'insurance_providers.provider_id' }),
+    Type(() => Number),
+    IsInt({ message: 'insuranceId must be an integer.' }),
+    Min(1, { message: 'insuranceId must be a positive integer.' }),
+    __metadata("design:type", Number)
+], CreatePharmacyInsuranceDto.prototype, "insuranceId", void 0);
+__decorate([
+    ApiProperty({ example: 85, description: 'Share of the bill the insurer pays at this pharmacy (0-100)' }),
+    Type(() => Number),
+    IsNumber({}, { message: 'coveragePercentage must be a number.' }),
+    Min(0, { message: 'coveragePercentage cannot be below 0.' }),
+    Max(100, { message: 'coveragePercentage cannot be above 100.' }),
+    __metadata("design:type", Number)
+], CreatePharmacyInsuranceDto.prototype, "coveragePercentage", void 0);
+//# sourceMappingURL=create-pharmacy-insurance.dto.js.map
