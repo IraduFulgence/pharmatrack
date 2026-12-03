@@ -38,6 +38,7 @@
     "class-validator": "^0.15.1",
     "docx": "^9.15.4",
     "dotenv": "^18.0.9",
+    "ioredis": "^5.11.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.3.1",
     "pdfkit": "^0.20.2",

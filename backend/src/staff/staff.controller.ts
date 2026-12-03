@@ -8,6 +8,7 @@ import {
   Body,
   UseGuards,
   ParseIntPipe,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -30,8 +31,10 @@ import { QueryActivityDto } from './dto/query-activity.dto.js';
 import { UpdatePharmacyProfileDto } from './dto/update-pharmacy-profile.dto.js';
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
 import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 @ApiTags('Pharmacy Staff & RBAC')
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api')
 export class StaffController {
   constructor(

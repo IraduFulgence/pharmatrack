@@ -21,6 +21,7 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { MedicineCatalogueService } from './medicine-catalogue.service.js';
 import { CatalogueMedicineDto, CreateCategoryDto, UpdateCatalogueMedicineDto } from './dto/catalogue.dto.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 const IMPORT_LIMITS = { limits: { fileSize: 5 * 1024 * 1024, files: 1 } };
 
@@ -28,6 +29,7 @@ const IMPORT_LIMITS = { limits: { fileSize: 5 * 1024 * 1024, files: 1 } };
 // treats, age limits and dosage notes; one at a time or in bulk from CSV / Excel.
 @ApiTags('Admin Medicine Catalogue')
 @ApiBearerAuth()
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api/admin/medicines')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMIN', 'SYSTEM_ADMIN')
@@ -113,6 +115,7 @@ export class MedicineCatalogueController {
 /** Categories for anyone signed in (pharmacies and patients filter by them). */
 @ApiTags('Medicine Categories')
 @ApiBearerAuth()
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api/medicine-categories')
 @UseGuards(JwtAuthGuard)
 export class MedicineCategoriesController {

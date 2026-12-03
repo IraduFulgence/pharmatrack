@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as XLSX from 'xlsx';
 import { DatabaseService } from '../database/database.service.js';
@@ -10,6 +11,7 @@ import type { ApiResponse } from '../common/interfaces/api-response.interface.js
 import { rankByFuzzy } from '../common/utils/fuzzy-match.js';
 import { cell, list, num, readSheetRows, text, yesNo } from '../common/utils/spreadsheet.js';
 import { describeAgeLimit } from '../common/utils/age-limits.js';
+import { CacheService, CACHE_TTL, CATALOGUE_CACHE } from '../cache/cache.service.js';
 import type { CatalogueMedicineDto, CreateCategoryDto, UpdateCatalogueMedicineDto } from './dto/catalogue.dto.js';
 
 // The shared medicine catalogue that system admins curate (medicines.pharmacy_id IS NULL).
@@ -92,13 +94,21 @@ export interface CatalogueImportRow {
 
 @Injectable()
 export class MedicineCatalogueService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly cache?: CacheService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Categories
   // ---------------------------------------------------------------------------
 
   async listCategories(): Promise<ApiResponse> {
+    const load = () => this.loadCategories();
+    return this.cache ? this.cache.wrap(CATALOGUE_CACHE, 'categories', CACHE_TTL.categories, load) : load();
+  }
+
+  private async loadCategories(): Promise<ApiResponse> {
     const res = await this.db.query(
       `SELECT c.category_id, c.category_name, c.description,
               (SELECT COUNT(*)::INTEGER FROM public.medicines m WHERE m.category_id = c.category_id) AS medicine_count

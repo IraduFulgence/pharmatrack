@@ -10,6 +10,7 @@ import {
   Res,
   NotFoundException,
   ParseIntPipe,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -39,9 +40,11 @@ import { CreatePatientDto } from './dto/create-patient.dto.js';
 import { QueryActivityDto } from '../staff/dto/query-activity.dto.js';
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
 import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 @ApiTags('Admin')
 @ApiBearerAuth()
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api/admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMIN')
