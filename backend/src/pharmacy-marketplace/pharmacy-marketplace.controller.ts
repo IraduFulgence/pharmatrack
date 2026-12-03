@@ -12,6 +12,7 @@ import {
   HttpStatus,
   NotFoundException,
   Res,
+  UseInterceptors,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import {
@@ -31,6 +32,7 @@ import { Roles } from '../common/decorators/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 const pharmacyIdOf = (user: JwtPayload): number => Number(user.pharmacyId || user.sub);
 
@@ -39,6 +41,7 @@ const ORDER_ROLES = ['PHARMACY', 'PHARMACY_ADMIN', 'SALES_OFFICER', 'PHARMACIST'
 
 @ApiTags('Pharmacy Marketplace')
 @ApiBearerAuth()
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api/pharmacy/marketplace')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('PHARMACY')

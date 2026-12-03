@@ -25,9 +25,11 @@ import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 @ApiTags('Medicine Images (upload)')
 @ApiBearerAuth()
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api/pharmacy/marketplace/medicines')
 @UseGuards(JwtAuthGuard, RolesGuard)
 // System admins can set any photo; a pharmacy admin only for medicines it stocks.

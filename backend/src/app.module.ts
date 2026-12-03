@@ -17,12 +17,14 @@ import { InsuranceModule } from './insurance/insurance.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { FamilyModule } from './family/family.module.js';
 import { MedicineCatalogueModule } from './medicine-catalogue/medicine-catalogue.module.js';
+import { RedisCacheModule } from './cache/cache.module.js';
 
 
 
 @Module({
   imports: [
     DatabaseModule,
+    RedisCacheModule,
     AuthModule,
     AdminModule,
     InventoryModule,

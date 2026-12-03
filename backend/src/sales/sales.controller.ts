@@ -9,6 +9,7 @@ import {
   UseGuards,
   Res,
   ParseIntPipe,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -31,9 +32,11 @@ import { UpdateClaimDto } from './dto/update-claim.dto.js';
 import { RegisterSalePatientDto } from './dto/register-sale-patient.dto.js';
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
 import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 @ApiTags('Sales & Billing')
 @ApiBearerAuth()
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api/sales')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('PHARMACY', 'PHARMACY_ADMIN', 'PHARMACIST', 'SALES_OFFICER', 'ADMIN', 'SYSTEM_ADMIN')
