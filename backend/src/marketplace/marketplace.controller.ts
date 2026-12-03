@@ -30,6 +30,7 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 @ApiTags('Medicine Marketplace')
 @ApiBearerAuth()
@@ -206,6 +207,8 @@ export class MarketplaceController {
   @ApiConsumes('application/json', 'multipart/form-data')
   @UseInterceptors(
     FileInterceptor('prescription', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }),
+    // An order reserves stock, so pharmacies' available quantities change.
+    InvalidateCatalogueInterceptor,
   )
   async createOrder(
     @CurrentUser() user: JwtPayload,
@@ -255,6 +258,7 @@ export class MarketplaceController {
   @Patch('orders/:orderId/cancel')
   @ApiOperation({ summary: 'Cancel an eligible patient order' })
   @ApiParam({ name: 'orderId', description: 'Marketplace order ID' })
+  @UseInterceptors(InvalidateCatalogueInterceptor) // releases the reserved stock
   async cancelPatientOrder(
     @CurrentUser() user: JwtPayload,
     @Param('orderId', ParseIntPipe) orderId: number,

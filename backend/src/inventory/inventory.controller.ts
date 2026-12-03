@@ -39,9 +39,11 @@ import { QueryReportDto } from './dto/query-report.dto.js';
 import { CreatePackagingDto } from './dto/create-packaging.dto.js';
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
 import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
+import { InvalidateCatalogueInterceptor } from '../cache/invalidate-catalogue.interceptor.js';
 
 @ApiTags('Inventory')
 @ApiBearerAuth()
+@UseInterceptors(InvalidateCatalogueInterceptor)
 @Controller('api/inventory')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('PHARMACY', 'PHARMACY_ADMIN', 'PHARMACIST', 'SALES_OFFICER', 'ADMIN', 'SYSTEM_ADMIN')

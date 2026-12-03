@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsNumber, IsOptional, Min } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { Type } from 'class-transformer';
 
 export const BATCH_STATUSES = ['ACTIVE', 'EXPIRED', 'DEPLETED', 'DISCARDED'] as const;
@@ -40,5 +41,17 @@ export class UpdateBatchDto {
     message: `status must be one of: ${BATCH_STATUSES.join(', ')}.`,
   })
   status?: BatchStatus;
-}
 
+  @ApiPropertyOptional({ example: 'BN-2026-014', description: 'Corrected batch number (unique per medicine in this pharmacy)' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'batchNumber must be text.' })
+  @IsNotEmpty({ message: 'Batch number cannot be empty.' })
+  @MaxLength(100, { message: 'Batch number can be at most 100 characters.' })
+  batchNumber?: string;
+
+  @ApiPropertyOptional({ example: '2027-06-30', description: 'Corrected expiry date (YYYY-MM-DD)' })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'expiryDate must be a date in YYYY-MM-DD format.' })
+  expiryDate?: string;
+}

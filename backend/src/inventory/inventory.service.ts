@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Logger,
 } from '@nestjs/common';
@@ -701,6 +702,8 @@ export class InventoryService {
         ib.batch_number,
         ib.quantity,
         ib.unit_price,
+        ib.purchase_price,
+        COALESCE(ib.selling_price, ib.unit_price) AS selling_price,
         to_char(ib.expiry_date, 'YYYY-MM-DD') AS expiry_date,
         ib.reorder_level,
         ib.status,
@@ -1247,16 +1250,53 @@ export class InventoryService {
     dto: UpdateBatchDto,
   ): Promise<ApiResponse> {
     const check = await this.db.query(
-      'SELECT inventory_id FROM public.inventory_batches WHERE inventory_id = $1 AND pharmacy_id = $2',
+      `SELECT inventory_id, medicine_id, status, quantity
+       FROM public.inventory_batches WHERE inventory_id = $1 AND pharmacy_id = $2`,
       [inventoryId, pharmacyId],
     );
     if (check.rows.length === 0) {
       throw new NotFoundException(`Batch with ID ${inventoryId} not found.`);
     }
+    const batch = check.rows[0];
 
     const updates: string[] = [];
     const params: any[] = [];
     let paramIdx = 1;
+
+    // Correcting the batch number: it must stay unique for this medicine in this pharmacy.
+    if (dto.batchNumber !== undefined) {
+      const clash = await this.db.query(
+        `SELECT 1 FROM public.inventory_batches
+         WHERE pharmacy_id = $1 AND medicine_id = $2 AND inventory_id <> $3
+           AND LOWER(batch_number) = LOWER($4)
+         LIMIT 1`,
+        [pharmacyId, batch.medicine_id, inventoryId, dto.batchNumber],
+      );
+      if (clash.rows.length > 0) {
+        throw new ConflictException(`Another batch of this medicine already uses number "${dto.batchNumber}".`);
+      }
+      updates.push(`batch_number = $${paramIdx++}`);
+      params.push(dto.batchNumber);
+    }
+
+    // Correcting the expiry date. A batch moved into the past becomes EXPIRED, and an expired
+    // batch given a future date (with stock left) becomes ACTIVE again, unless a status was chosen.
+    if (dto.expiryDate !== undefined) {
+      const parsed = new Date(`${dto.expiryDate}T00:00:00Z`);
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dto.expiryDate) {
+        throw new BadRequestException('Expiry date must be a real calendar date.');
+      }
+      updates.push(`expiry_date = $${paramIdx++}`);
+      params.push(dto.expiryDate);
+      if (dto.status === undefined) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (dto.expiryDate < today && batch.status === 'ACTIVE') {
+          updates.push(`status = 'EXPIRED'`);
+        } else if (dto.expiryDate >= today && batch.status === 'EXPIRED' && Number(batch.quantity) > 0) {
+          updates.push(`status = 'ACTIVE'`);
+        }
+      }
+    }
 
     if (dto.purchasePrice !== undefined) {
       updates.push(`purchase_price = $${paramIdx++}`);

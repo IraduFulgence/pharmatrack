@@ -1,6 +1,7 @@
 
 import {
   Injectable,
+  Optional,
   BadRequestException,
   NotFoundException,
   ConflictException,
@@ -11,6 +12,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { PatientsService } from '../patients/patients.service.js';
 import { UploadService } from '../upload/upload.service.js';
 import { rankByFuzzy } from '../common/utils/fuzzy-match.js';
+import { CacheService, CACHE_TTL, CATALOGUE_CACHE } from '../cache/cache.service.js';
 import { ageOn } from '../common/utils/age.js';
 import { ageLimitProblems } from '../common/utils/age-limits.js';
 import {
@@ -54,7 +56,16 @@ export class MarketplaceService {
     private readonly databaseService: DatabaseService,
     private readonly patientsService: PatientsService,
     private readonly uploadService: UploadService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
+
+  /**
+   * The catalogue reads below are the same for every patient, so they are cached in Redis
+   * for a minute. Writes that change stock or prices clear the cache straight away.
+   */
+  private cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+    return this.cache ? this.cache.wrap(CATALOGUE_CACHE, key, CACHE_TTL.catalogue, load) : load();
+  }
 
   private validatePositiveInteger(value: unknown, field: string): number {
     const parsed = Number(value);
@@ -159,6 +170,14 @@ export class MarketplaceService {
       );
     }
 
+    // "Paracetamol", "paracetamol " and "PARACETAMOL" rank the same, so they share one entry.
+    const normalizedSearch = (searchTerm ?? '').toLowerCase().replace(/\s+/g, ' ');
+    return this.cached(`medicines:${limit}:${offset}:${normalizedSearch}`, () =>
+      this.loadMedicinesPage(searchTerm, limit, offset),
+    );
+  }
+
+  private async loadMedicinesPage(searchTerm: string | undefined, limit: number, offset: number) {
     let pageIds: number[] | null = null; // null = no search, list everything
     let total: number;
 
@@ -265,7 +284,10 @@ export class MarketplaceService {
     if (!Number.isSafeInteger(medicineId) || medicineId <= 0) {
       throw new BadRequestException('Invalid medicine ID.');
     }
+    return this.cached(`medicine:${medicineId}`, () => this.loadMedicineDetails(medicineId));
+  }
 
+  private async loadMedicineDetails(medicineId: number) {
     const result = await this.databaseService.query(
       `
         SELECT
@@ -308,7 +330,10 @@ export class MarketplaceService {
     if (!Number.isSafeInteger(medicineId) || medicineId <= 0) {
       throw new BadRequestException('Invalid medicine ID.');
     }
+    return this.cached(`medicine-pharmacies:${medicineId}`, () => this.loadMedicinePharmacies(medicineId));
+  }
 
+  private async loadMedicinePharmacies(medicineId: number) {
     const medicineResult = await this.databaseService.query(
       `
         SELECT
@@ -389,7 +414,10 @@ export class MarketplaceService {
     if (!Number.isSafeInteger(pharmacyId) || pharmacyId <= 0) {
       throw new BadRequestException('Invalid pharmacy ID.');
     }
+    return this.cached(`pharmacy-medicines:${pharmacyId}`, () => this.loadPharmacyMedicines(pharmacyId));
+  }
 
+  private async loadPharmacyMedicines(pharmacyId: number) {
     const pharmacyResult = await this.databaseService.query(
       `
         SELECT

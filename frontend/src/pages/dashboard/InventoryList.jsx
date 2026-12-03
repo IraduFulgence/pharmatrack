@@ -5,6 +5,7 @@ import {
   Loader2, Calendar, FileText, ArrowLeft, Edit, Save, ShieldAlert
 } from 'lucide-react';
 import { inventoryService } from '../../services/inventoryService';
+import EditBatchModal from '../../components/inventory/EditBatchModal';
 import MedicineClassificationFields, { MedicineClassificationBadges, agesAreValid, classificationPayload } from '../../components/inventory/MedicineClassificationFields';
 
 /** Form values for the category/tags/ages fields, from a medicine as the API returns it. */
@@ -30,6 +31,9 @@ const InventoryList = () => {
   // Edit State
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState({});
+  // Batch being edited (number, expiry, prices, reorder level, status).
+  const [editingBatch, setEditingBatch] = useState(null);
+
   // Category, tags, age limits and dosage notes (edited together, sent as snake_case).
   const [editClassification, setEditClassification] = useState({});
   const [isSaving, setIsSaving] = useState(false);
@@ -438,9 +442,20 @@ const InventoryList = () => {
                                 Qty: {batch.quantity ?? batch.quantity_remaining ?? batch.quantityReceived}
                               </p>
                               <p className="text-xs text-gray-500">
-                                Price: {batch.unitPrice || batch.unit_price} RWF
+                                Price: {batch.selling_price ?? batch.unitPrice ?? batch.unit_price} RWF
                               </p>
+                              {batch.status && batch.status !== 'ACTIVE' && (
+                                <p className="text-[11px] font-bold text-amber-700">{batch.status}</p>
+                              )}
                             </div>
+
+                            {/* EDIT BATCH BUTTON */}
+                            <button
+                              onClick={() => setEditingBatch(batch)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/40 rounded-lg transition-colors border border-blue-100 dark:border-blue-900/50"
+                            >
+                              <Edit size={14} /> Edit
+                            </button>
                             
                             {/* ADJUST BUTTON */}
                             <button
@@ -479,6 +494,23 @@ const InventoryList = () => {
       )}
 
       
+      {editingBatch && (
+        <EditBatchModal
+          batch={editingBatch}
+          medicineName={selectedMedicine?.medicine_name || selectedMedicine?.medicineName}
+          onClose={() => setEditingBatch(null)}
+          onSaved={(saved) => {
+            const savedId = saved.inventory_id || saved.id;
+            setBatches((prev) => prev.map((b) =>
+              (b.inventory_id || b.id) === savedId
+                ? { ...b, ...saved, selling_price: saved.selling_price ?? saved.unit_price ?? b.selling_price }
+                : b));
+            setEditingBatch(null);
+            fetchMedicines();
+          }}
+        />
+      )}
+
       {isAdjustModalOpen && selectedBatch && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl w-full max-w-7xl overflow-hidden">
