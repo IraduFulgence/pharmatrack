@@ -10,7 +10,15 @@ import {
   Linking,
   Alert,
 } from 'react-native';
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+import {
+  Camera,
+  type CameraRef,
+  LineLayer,
+  MapView,
+  MarkerView,
+  ShapeSource,
+  UserLocation,
+} from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -39,7 +47,22 @@ import {
   RouteProgress,
 } from '@/src/navigation/routeProgress';
 
-const MAP_PADDING = { top: 100, right: 50, bottom: 300, left: 50 };
+/**
+ * Free OpenStreetMap-based map style: no account, no key, no card.
+ * The "© OpenStreetMap" credit in the corner is required, so keep attribution on.
+ */
+const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+/** Space around the route when showing the whole trip: [top, right, bottom, left]. */
+const MAP_PADDING = [100, 50, 320, 50];
+
+/** MapLibre takes [longitude, latitude]. */
+const lngLat = (p: RoutePoint): [number, number] => [p.longitude, p.latitude];
+
+const lineFeature = (points: RoutePoint[]): GeoJSON.Feature<GeoJSON.LineString> => ({
+  type: 'Feature',
+  properties: {},
+  geometry: { type: 'LineString', coordinates: points.map(lngLat) },
+});
 /** Closer than this to the pharmacy counts as arrived. */
 const ARRIVAL_M = 30;
 /** Further than this from the route (plus GPS inaccuracy) counts as off route. */
@@ -72,7 +95,7 @@ export default function PharmacyDetailScreen() {
     isLoading: isLocating,
   } = useLocation();
 
-  const mapRef = useRef<MapView>(null);
+  const cameraRef = useRef<CameraRef>(null);
 
   const params = useLocalSearchParams();
 
@@ -189,11 +212,16 @@ export default function PharmacyDetailScreen() {
   const cumulative = useMemo(() => (route ? cumulativeDistances(route.coordinates) : []), [route]);
 
   const fitRoute = () => {
-    if (!mapRef.current || !origin || !destination) return;
-    mapRef.current.fitToCoordinates(route?.coordinates ?? [origin, destination], {
-      edgePadding: MAP_PADDING,
-      animated: true,
-    });
+    if (!cameraRef.current || !origin || !destination) return;
+    const points = route?.coordinates ?? [origin, destination];
+    const lngs = points.map((p) => p.longitude);
+    const lats = points.map((p) => p.latitude);
+    cameraRef.current.fitBounds(
+      [Math.max(...lngs), Math.max(...lats)], // north-east
+      [Math.min(...lngs), Math.min(...lats)], // south-west
+      MAP_PADDING,
+      800,
+    );
   };
 
   // Show the whole trip, except while navigating (then the camera follows the patient).
@@ -250,15 +278,14 @@ export default function PharmacyDetailScreen() {
 
     // Heading is only meaningful while moving.
     const { heading, speed } = livePosition.coords;
-    mapRef.current?.animateCamera(
-      {
-        center: position,
-        pitch: 45,
-        zoom: 17,
-        ...(heading != null && heading >= 0 && (speed ?? 0) > 0.5 ? { heading } : {}),
-      },
-      { duration: 800 },
-    );
+    cameraRef.current?.setCamera({
+      centerCoordinate: lngLat(position),
+      pitch: 45,
+      zoomLevel: 17,
+      animationDuration: 800,
+      animationMode: 'easeTo',
+      ...(heading != null && heading >= 0 && (speed ?? 0) > 0.5 ? { heading } : {}),
+    });
 
     // Off route on two fixes in a row (one bad GPS reading isn't enough): get a new route from here.
     const accuracy = Math.min(livePosition.coords.accuracy ?? 0, 30);
@@ -279,7 +306,13 @@ export default function PharmacyDetailScreen() {
     setLivePosition(null);
     setIsNavigating(true);
     if (origin) {
-      mapRef.current?.animateCamera({ center: origin, pitch: 45, zoom: 17 }, { duration: 800 });
+      cameraRef.current?.setCamera({
+        centerCoordinate: lngLat(origin),
+        pitch: 45,
+        zoomLevel: 17,
+        animationDuration: 800,
+        animationMode: 'easeTo',
+      });
     }
   };
 
@@ -394,51 +427,57 @@ export default function PharmacyDetailScreen() {
       {/* Map View */}
       <View style={styles.mapContainer}>
         <MapView
-          ref={mapRef}
           style={styles.map}
-          provider={PROVIDER_GOOGLE}
-          initialRegion={{
-            latitude: origin.latitude,
-            longitude: origin.longitude,
-            latitudeDelta: 0.05,
-            longitudeDelta: 0.05,
-          }}
-          onMapReady={() => setIsMapReady(true)}
-          showsUserLocation={true}
-          showsMyLocationButton={false}
-          showsCompass={isNavigating}
+          mapStyle={MAP_STYLE_URL}
+          onDidFinishLoadingMap={() => setIsMapReady(true)}
+          logoEnabled={false}
+          attributionEnabled={true}
+          compassEnabled={isNavigating}
         >
-          {/* Where the patient started (the live blue dot takes over while navigating) */}
-          {!isNavigating && (
-            <Marker identifier="origin" coordinate={origin} anchor={{ x: 0.5, y: 0.5 }}>
-              <View style={styles.userDot} />
-            </Marker>
-          )}
+          <Camera
+            ref={cameraRef}
+            defaultSettings={{ centerCoordinate: lngLat(origin), zoomLevel: 14 }}
+          />
 
-          {/* Destination Marker */}
-          <Marker
-            identifier="destination"
-            coordinate={destination}
-            title={pharmacy.name}
-            description={pharmacy.address}
-          >
-            <View style={styles.markerContainer}>
-              <FontAwesome5 name="clinic-medical" size={20} color="white" />
-            </View>
-          </Marker>
+          {/* The patient's live position (blue dot, with direction while navigating) */}
+          <UserLocation visible showsUserHeadingIndicator={isNavigating} />
 
           {/* Road route (OpenStreetMap, via our backend) */}
           {linePath ? (
-            <Polyline coordinates={linePath} strokeWidth={isNavigating ? 7 : 5} strokeColor="#007a55" />
+            <ShapeSource id="route" shape={lineFeature(linePath)}>
+              <LineLayer
+                id="route-line"
+                style={{
+                  lineColor: '#007a55',
+                  lineWidth: isNavigating ? 7 : 5,
+                  lineCap: 'round',
+                  lineJoin: 'round',
+                }}
+              />
+            </ShapeSource>
           ) : (
             // Straight dashed line while the route loads, or if it can't be found
-            <Polyline
-              coordinates={[origin, destination]}
-              strokeWidth={4}
-              strokeColor="#007a55"
-              lineDashPattern={[8, 6]}
-            />
+            <ShapeSource id="straight-line" shape={lineFeature([origin, destination])}>
+              <LineLayer
+                id="straight-line-layer"
+                style={{ lineColor: '#007a55', lineWidth: 4, lineDasharray: [2, 1.5] }}
+              />
+            </ShapeSource>
           )}
+
+          {/* Where the patient started (the live dot takes over while navigating) */}
+          {!isNavigating && (
+            <MarkerView coordinate={lngLat(origin)} anchor={{ x: 0.5, y: 0.5 }}>
+              <View style={styles.userDot} />
+            </MarkerView>
+          )}
+
+          {/* The pharmacy */}
+          <MarkerView coordinate={lngLat(destination)} anchor={{ x: 0.5, y: 0.5 }} allowOverlap>
+            <View style={styles.markerContainer}>
+              <FontAwesome5 name="clinic-medical" size={20} color="white" />
+            </View>
+          </MarkerView>
         </MapView>
 
         {/* Next turn, while navigating */}
