@@ -422,6 +422,7 @@ export class MarketplaceService {
       `
         SELECT
           pharmacy_id,
+          pharmacy_name,
           phone_number,
           location_address,
           latitude,

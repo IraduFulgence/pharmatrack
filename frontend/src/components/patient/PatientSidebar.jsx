@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { LayoutGrid, Pill, ShoppingCart, Package, X } from 'lucide-react';
+import { LayoutGrid, Pill, ShoppingCart, Package, FileText, Users, UserCircle, MapPin, MessageSquare, X } from 'lucide-react';
 import logo from '../../assets/logo.png';
 import { PATIENT_DASHBOARD, currentUser } from '../../utils/patient';
 
@@ -9,6 +9,11 @@ const NAV_ITEMS = [
   { icon: <Pill size={20} />, label: 'Find medicines', path: `${PATIENT_DASHBOARD}/marketplace` },
   { icon: <ShoppingCart size={20} />, label: 'Cart', path: `${PATIENT_DASHBOARD}/cart`, badgeKey: 'cart' },
   { icon: <Package size={20} />, label: 'My orders', path: `${PATIENT_DASHBOARD}/orders`, badgeKey: 'orders' },
+  { icon: <FileText size={20} />, label: 'My prescription', path: `${PATIENT_DASHBOARD}/prescription` },
+  { icon: <MapPin size={20} />, label: 'Pharmacies near me', path: `${PATIENT_DASHBOARD}/pharmacies` },
+  { icon: <MessageSquare size={20} />, label: 'Messages', path: `${PATIENT_DASHBOARD}/messages`, badgeKey: 'messages' },
+  { icon: <Users size={20} />, label: 'My family', path: `${PATIENT_DASHBOARD}/family` },
+  { icon: <UserCircle size={20} />, label: 'Profile', path: `${PATIENT_DASHBOARD}/profile` },
 ];
 
 const PatientSidebar = ({ isOpen, setIsOpen, badges = {} }) => {

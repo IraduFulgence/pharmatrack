@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Pill, MapPin, Phone, Minus, Plus, ShoppingCart, Loader2, FileText, Info } from 'lucide-react';
 import { patientService } from '../../services/patientService';
 import MedicineTags from '../../components/patient/MedicineTags';
@@ -11,9 +11,9 @@ const priceRange = (p) =>
     : `${formatRwf(p.lowest_price)} – ${formatRwf(p.highest_price)}`;
 
 /** One pharmacy's offer: price, stock, a quantity picker and "Add to cart". */
-const PharmacyOffer = ({ offer, busy, onAdd }) => {
+const PharmacyOffer = ({ offer, busy, onAdd, initialQty = 1 }) => {
   const max = Math.max(0, Number(offer.available_quantity || 0));
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState(() => Math.max(1, Math.min(initialQty, max || 1)));
   const clamp = (n) => Math.min(Math.max(1, Number.isFinite(n) ? Math.round(n) : 1), Math.max(1, max));
 
   return (
@@ -72,6 +72,9 @@ const PharmacyOffer = ({ offer, busy, onAdd }) => {
 
 const MedicineDetails = () => {
   const { medicineId } = useParams();
+  const [searchParams] = useSearchParams();
+  // From a prescription: how many are still left to order.
+  const prescribedQty = Math.max(1, Math.floor(Number(searchParams.get('qty')) || 1));
   const navigate = useNavigate();
   const { refreshCart } = useOutletContext();
   const [data, setData] = useState(null);
@@ -186,6 +189,7 @@ const MedicineDetails = () => {
                 offer={p}
                 busy={busyPharmacy === p.pharmacy_id}
                 onAdd={addToCart}
+                initialQty={prescribedQty}
               />
             ))}
           </ul>

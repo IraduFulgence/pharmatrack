@@ -4,7 +4,7 @@ import {
   ShoppingCart, Trash2, Minus, Plus, Loader2, MapPin, Phone, FileText, Upload, X, Users, Wallet, Smartphone,
 } from 'lucide-react';
 import { patientService } from '../../services/patientService';
-import { PATIENT_DASHBOARD, formatRwf, imageUrl, medicineTitle } from '../../utils/patient';
+import { PATIENT_DASHBOARD, formatRwf, imageUrl, medicineTitle, rxDraft } from '../../utils/patient';
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -43,7 +43,7 @@ const Cart = () => {
   // Checkout
   const [family, setFamily] = useState(null); // { meId, members } when the patient manages a family
   const [forPatientId, setForPatientId] = useState(null);
-  const [rxReference, setRxReference] = useState('');
+  const [rxReference, setRxReference] = useState(() => rxDraft.get()?.reference || '');
   const [rxPhoto, setRxPhoto] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('CASH_ON_COLLECTION');
   const [provider, setProvider] = useState('MTN_MOMO');
@@ -72,7 +72,9 @@ const Cart = () => {
           const sorted = [...members].sort((a, b) =>
             a.patientId === me.patientId ? -1 : b.patientId === me.patientId ? 1 : a.fullName.localeCompare(b.fullName));
           setFamily({ meId: me.patientId, members: sorted });
-          setForPatientId(me.patientId);
+          // A family member's prescription was looked up: order for them.
+          const draftFor = rxDraft.get()?.forPatientId;
+          setForPatientId(draftFor && members.some((m) => m.patientId === draftFor) ? draftFor : me.patientId);
         }
       })
       .catch(() => { /* no family: the order is for you */ });
@@ -135,6 +137,7 @@ const Cart = () => {
         ...(needsRx ? { prescriptionReference: rxReference.trim() || undefined, prescriptionImage: rxPhoto } : {}),
         ...(orderingForOther ? { forPatientId } : {}),
       });
+      rxDraft.clear();
       refreshCart();
       refreshOrders();
       const orderId = res.data?.order?.order_id;

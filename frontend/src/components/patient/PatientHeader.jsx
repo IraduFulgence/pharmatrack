@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Menu, Search, ShoppingCart, LogOut, ChevronDown } from 'lucide-react';
-import { PATIENT_DASHBOARD, currentUser } from '../../utils/patient';
+import { Menu, Search, ShoppingCart, LogOut, ChevronDown, UserCircle } from 'lucide-react';
+import { PATIENT_DASHBOARD, actingSession, currentUser } from '../../utils/patient';
 
 const initials = (name) => {
   if (!name) return '?';
@@ -31,6 +31,7 @@ const PatientHeader = ({ setIsOpen, cartCount = 0 }) => {
   };
 
   const logout = () => {
+    actingSession.clear();
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     navigate('/login');
@@ -90,7 +91,15 @@ const PatientHeader = ({ setIsOpen, cartCount = 0 }) => {
                 <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{user.fullName || 'Patient'}</p>
                 <p className="text-xs text-gray-500 truncate mt-0.5">{user.email || user.phoneNumber || ''}</p>
               </div>
-              <div className="p-2">
+              <div className="p-2 space-y-1">
+                <Link
+                  to={`${PATIENT_DASHBOARD}/profile`}
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                  role="menuitem"
+                >
+                  <UserCircle size={16} /> My profile
+                </Link>
                 <button
                   onClick={logout}
                   className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
