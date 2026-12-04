@@ -653,6 +653,7 @@ export class MarketplaceService {
           c.pharmacy_id,
           c.created_at,
           c.updated_at,
+          p.pharmacy_name,
           p.phone_number AS pharmacy_phone,
           p.location_address AS pharmacy_address
         FROM public.marketplace_carts c

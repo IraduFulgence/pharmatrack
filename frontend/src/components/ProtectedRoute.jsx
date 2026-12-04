@@ -29,7 +29,7 @@ const ProtectedRoute = ({ allowedRoles, requireApprovedPharmacy = false }) => {
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     // If they are logged in but wrong role, send them to their correct dashboard
     if (user.role === 'PHARMACY') return <Navigate to="/pharmacy/dashboard" replace />;
-    if (user.role === 'PATIENT') return <Navigate to="/patient-dashboard" replace />; // Adjust based on your routes
+    if (user.role === 'PATIENT') return <Navigate to="/patient/dashboard" replace />;
     return <Navigate to="/login" replace />;
   }
 

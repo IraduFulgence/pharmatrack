@@ -28,6 +28,14 @@ import ContactSection from './components/contact';
 // admin pages
 import AdminDashboardOverView from './pages/admin/dashboardoverview';
 import AdminDashboard from './pages/admin/dashboard';
+// patient pages
+import PatientDashboard from './pages/patient/PatientDashboard';
+import PatientOverview from './pages/patient/PatientOverview';
+import PatientMarketplace from './pages/patient/Marketplace';
+import MedicineDetails from './pages/patient/MedicineDetails';
+import PatientCart from './pages/patient/Cart';
+import PatientOrders from './pages/patient/Orders';
+import PatientOrderDetail from './pages/patient/OrderDetail';
 import ManagePatients from './pages/admin/ManagePatients';
 import ManagePharmacies from './pages/admin/ManagePharmacies';
 import ManageAdmins from './pages/admin/ManageAdmins';
@@ -137,6 +145,17 @@ function App() {
             <Route path='sales/:id/receipt' element={<SaleReceipt />} />
             <Route path='messages' element={<Messages />} />
             <Route path='orders' element={<OnlineOrders />} />
+          </Route>
+        </Route>
+        {/* patient routes: the same features as the mobile app */}
+        <Route element={<ProtectedRoute allowedRoles={['PATIENT']} />}>
+          <Route path='/patient/dashboard' element={<PatientDashboard />}>
+            <Route index element={<PatientOverview />} />
+            <Route path='marketplace' element={<PatientMarketplace />} />
+            <Route path='medicines/:medicineId' element={<MedicineDetails />} />
+            <Route path='cart' element={<PatientCart />} />
+            <Route path='orders' element={<PatientOrders />} />
+            <Route path='orders/:orderId' element={<PatientOrderDetail />} />
           </Route>
         </Route>
         {/* admin route */}
