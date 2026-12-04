@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Pill, MapPin, Phone, Minus, Plus, ShoppingCart, Loader2, FileText, Info } from 'lucide-react';
+import { ArrowLeft, Pill, MapPin, Phone, Minus, Plus, ShoppingCart, Loader2, FileText, Info, BadgeCheck } from 'lucide-react';
 import { patientService } from '../../services/patientService';
 import MedicineTags from '../../components/patient/MedicineTags';
 import { PATIENT_DASHBOARD, formatRwf, imageUrl, medicineTitle } from '../../utils/patient';
@@ -149,6 +149,11 @@ const MedicineDetails = () => {
             </p>
           </div>
           <MedicineTags medicine={medicine} maxIndications={6} />
+          {medicine.admin_reviewed === false && medicine.added_by_pharmacy && (
+            <p className="flex items-center gap-1.5 text-xs text-emerald-800 dark:text-emerald-300">
+              <BadgeCheck size={14} /> Added by {medicine.added_by_pharmacy}, a verified PharmaTrack pharmacy.
+            </p>
+          )}
           {medicine.requires_prescription && (
             <p className="flex items-start gap-2 text-sm text-red-700 bg-red-50 dark:bg-red-500/10 dark:text-red-300 rounded-lg p-3">
               <FileText size={16} className="mt-0.5 shrink-0" />

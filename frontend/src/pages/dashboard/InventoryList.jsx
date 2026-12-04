@@ -38,6 +38,7 @@ const InventoryList = () => {
   const [editClassification, setEditClassification] = useState({});
   const [isSaving, setIsSaving] = useState(false);
   const [editError, setEditError] = useState(null);
+  const [saveNotice, setSaveNotice] = useState(null);
 
   // 🚨 NEW: Adjust Sub-Modal State
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
@@ -151,6 +152,8 @@ const InventoryList = () => {
       };
       const res = await inventoryService.updateMedicine(medicineId, changes);
       const saved = res?.data && !Array.isArray(res.data) ? res.data : changes;
+      // Linked to the global catalogue: only your catalogue's name and description changed.
+      setSaveNotice(saved?.safety_managed_globally ? res.message : null);
 
       setSelectedMedicine({ ...selectedMedicine, ...editFormData, ...saved });
       setIsEditing(false);
@@ -168,6 +171,7 @@ const InventoryList = () => {
     setBatches([]);
     setIsEditing(false);
     setEditError(null);
+    setSaveNotice(null);
     setIsAdjustModalOpen(false);
     setSelectedBatch(null);
   };
@@ -343,7 +347,7 @@ const InventoryList = () => {
                   {isEditing ? 'Edit Medicine Details' : (selectedMedicine.medicine_name || selectedMedicine.medicineName)}
                 </h2>
                 <p className="text-sm text-gray-500">
-                  {isEditing ? 'Update the information in the central catalogue.' : 'Specific batches & expirations'}
+                  {isEditing ? "Changes are saved to your pharmacy's own catalogue." : 'Specific batches & expirations'}
                 </p>
               </div>
               <button onClick={closeModal} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
@@ -354,6 +358,11 @@ const InventoryList = () => {
               {editError && (
                 <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">
                   {editError}
+                </div>
+              )}
+              {!isEditing && saveNotice && (
+                <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-sm" role="status">
+                  {saveNotice}
                 </div>
               )}
 
@@ -387,16 +396,25 @@ const InventoryList = () => {
                         <option value="Drops">Drops</option>
                       </select>
                     </div>
-                    <div className="flex items-center mt-6">
+                  </div>
+                  {/* Safety details of a medicine in the global catalogue are set by PharmaTrack admins:
+                      patients and the POS rely on them, so a pharmacy can't change them here. */}
+                  <fieldset disabled={Boolean(selectedMedicine.safety_managed_globally)} className="space-y-4 disabled:opacity-60">
+                    {selectedMedicine.safety_managed_globally && (
+                      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                        Prescription, category, what it treats, age limits and dosage notes come from the global catalogue and are set by PharmaTrack admins. Contact them if something is wrong.
+                      </p>
+                    )}
+                    <div className="flex items-center">
                       <input type="checkbox" name="requires_prescription" checked={editFormData.requires_prescription || false} onChange={handleEditChange} className="w-4 h-4 text-[#007a55] border-gray-300 rounded focus:ring-[#007a55]" />
                       <label className="ml-2 block text-sm text-gray-900 dark:text-gray-300">Requires Prescription</label>
                     </div>
-                  </div>
-                  <MedicineClassificationFields
-                    idPrefix="edit-med"
-                    value={editClassification}
-                    onChange={(patch) => setEditClassification((prev) => ({ ...prev, ...patch }))}
-                  />
+                    <MedicineClassificationFields
+                      idPrefix="edit-med"
+                      value={editClassification}
+                      onChange={(patch) => setEditClassification((prev) => ({ ...prev, ...patch }))}
+                    />
+                  </fieldset>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
                     <textarea name="description" rows="3" value={editFormData.description || ''} onChange={handleEditChange} className="w-full border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-2 text-sm dark:bg-gray-800 dark:text-white resize-none" />
@@ -476,7 +494,7 @@ const InventoryList = () => {
             <div className="p-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/30 flex justify-between items-center">
               {!isEditing && (
                 <button 
-                  onClick={() => setIsEditing(true)} 
+                  onClick={() => { setSaveNotice(null); setIsEditing(true); }} 
                   className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
                 >
                   <Edit size={16} /> Edit Details

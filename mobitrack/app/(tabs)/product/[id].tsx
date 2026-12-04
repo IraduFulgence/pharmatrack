@@ -143,6 +143,14 @@ export default function ProductDetailScreen() {
                 </Text>
               </View>
             )}
+            {medicine.admin_reviewed === false && medicine.added_by_pharmacy ? (
+              <View style={styles.verifiedNote}>
+                <Ionicons name="shield-checkmark-outline" size={15} color="#05603A" />
+                <Text style={styles.verifiedNoteText}>
+                  {t('product.addedByPharmacy', 'Added by {{name}}, a verified PharmaTrack pharmacy.', { name: medicine.added_by_pharmacy })}
+                </Text>
+              </View>
+            ) : null}
             {medicine.description ? <Text style={styles.description}>{medicine.description}</Text> : null}
 
             {medicine.category_name || (medicine.indications || []).length > 0 ? (
@@ -280,6 +288,8 @@ const styles = StyleSheet.create({
   description: { fontSize: 14, color: '#344054', lineHeight: 20, marginTop: 6 },
   rxNote: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF3F2' },
   rxNoteText: { flex: 1, color: '#B42318', fontSize: 13 },
+  verifiedNote: { flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 8 },
+  verifiedNoteText: { flex: 1, color: '#05603A', fontSize: 12 },
 
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#0F2926' },

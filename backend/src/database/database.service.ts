@@ -410,6 +410,21 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_id ON public.medicines (pharmacy_id);
       `);
 
+      // A pharmacy's own catalogue entry is linked to the global medicine it was synced to
+      // (global_medicine_id). Global medicines added through a pharmacy remember which one
+      // (source_pharmacy_id) and stay "not reviewed" until an admin edits them.
+      // Existing medicines count as reviewed.
+      await this.pool.query(`
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS global_medicine_id BIGINT
+          REFERENCES public.medicines (medicine_id) ON DELETE SET NULL;
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS source_pharmacy_id BIGINT
+          REFERENCES public.pharmacies (pharmacy_id) ON DELETE SET NULL;
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS admin_reviewed BOOLEAN NOT NULL DEFAULT TRUE;
+        CREATE INDEX IF NOT EXISTS idx_medicines_global_medicine_id ON public.medicines (global_medicine_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_medicines_pharmacy_copy ON public.medicines (pharmacy_id, global_medicine_id)
+          WHERE pharmacy_id IS NOT NULL AND global_medicine_id IS NOT NULL;
+      `);
+
       // Medicine categories (e.g. Painkillers), what a medicine treats, who may take it, how.
       await this.pool.query(`
         CREATE TABLE IF NOT EXISTS public.medicine_categories (
