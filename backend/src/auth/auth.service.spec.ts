@@ -464,6 +464,8 @@ describe('AuthService', () => {
             },
           ],
         })
+        .mockResolvedValueOnce({ rows: [] }) // not a direct pharmacy account
+        .mockResolvedValueOnce({ rows: [] }) // not an admin
         .mockResolvedValueOnce({ rows: [] }); // update last_login_at
 
       const result = await authService.login({
@@ -476,6 +478,23 @@ describe('AuthService', () => {
       expect(result.data.user.role).toBe('PHARMACY_ADMIN');
       expect(result.data.user.pharmacyId).toBe(2);
       expect(result.data.redirectTo).toBe('/pharmacy/dashboard');
+      // The four account lookups go out together, then the last-login update.
+      const tables = mockDb.query.mock.calls.slice(0, 4).map(([sql]: [string]) => sql.match(/FROM public\.(\w+)/)?.[1]);
+      expect(tables).toEqual(['patients', 'pharmacy_users', 'pharmacies', 'admins']);
+      expect(mockDb.query.mock.calls[4][0]).toContain('last_login_at');
+    });
+
+    it('sends all four account lookups without waiting for each other', async () => {
+      let resolvePatients!: (v: unknown) => void;
+      mockDb.query
+        .mockReturnValueOnce(new Promise((r) => { resolvePatients = r; }))
+        .mockResolvedValue({ rows: [] });
+
+      const pending = authService.login({ identifier: 'nobody@example.com', password: 'x' });
+      // The patient lookup hasn't answered yet, but all four have been sent.
+      expect(mockDb.query).toHaveBeenCalledTimes(4);
+      resolvePatients({ rows: [] });
+      await expect(pending).rejects.toThrow('Invalid credentials.');
     });
 
     it('should login an admin using email', async () => {

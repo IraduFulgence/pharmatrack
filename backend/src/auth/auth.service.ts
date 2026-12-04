@@ -341,16 +341,45 @@ export class AuthService {
     const identifier = dto.identifier.trim();
     const cleanEmail = identifier.toLowerCase();
 
-    // 1. Check patient account
-    const patientResult = await this.db.query(
-      `SELECT patient_id, full_name, email, phone_number, password_hash, is_active 
-       FROM public.patients 
-       WHERE LOWER(email) = $1 OR phone_number = $2 
-       ORDER BY (password_hash IS NULL), patient_id
-       LIMIT 1`,
-      [cleanEmail, identifier],
-    );
+    // Look up all four kinds of account at once: one wait for the database instead of up to
+    // four in a row. They are still checked below in the same order (patient, pharmacy staff,
+    // pharmacy, admin), so the same account wins as before.
+    const lookupParams = [cleanEmail, identifier];
+    const [patientResult, pharmacyUserResult, pharmacyResult, adminResult] = await Promise.all([
+      this.db.query(
+        `SELECT patient_id, full_name, email, phone_number, password_hash, is_active
+         FROM public.patients
+         WHERE LOWER(email) = $1 OR phone_number = $2
+         ORDER BY (password_hash IS NULL), patient_id
+         LIMIT 1`,
+        lookupParams,
+      ),
+      this.db.query(
+        `SELECT pu.pharmacy_user_id, pu.pharmacy_id, pu.full_name, pu.email, pu.phone_number, pu.password_hash, pu.role, pu.is_active,
+                p.pharmacy_name, p.is_active AS pharmacy_is_active, p.verification_status
+         FROM public.pharmacy_users pu
+         JOIN public.pharmacies p ON p.pharmacy_id = pu.pharmacy_id
+         WHERE (pu.email IS NOT NULL AND LOWER(pu.email) = $1) OR (pu.phone_number IS NOT NULL AND pu.phone_number = $2)
+         LIMIT 1`,
+        lookupParams,
+      ),
+      this.db.query(
+        `SELECT pharmacy_id, pharmacy_name, email, phone_number, password_hash, is_active, verification_status
+         FROM public.pharmacies
+         WHERE LOWER(email) = $1 OR phone_number = $2
+         LIMIT 1`,
+        lookupParams,
+      ),
+      this.db.query(
+        `SELECT admin_id, full_name, email, phone_number, password_hash, is_active, must_change_password
+         FROM public.admins
+         WHERE LOWER(email) = $1 OR phone_number = $2
+         LIMIT 1`,
+        lookupParams,
+      ),
+    ]);
 
+    // 1. Patient account
     if (patientResult.rows.length > 0) {
       const patient = patientResult.rows[0];
 
@@ -387,17 +416,7 @@ export class AuthService {
       }
     }
 
-    // 2. Check pharmacy_users account (Pharmacy Administrator, Pharmacist, Sales Officer)
-    const pharmacyUserResult = await this.db.query(
-      `SELECT pu.pharmacy_user_id, pu.pharmacy_id, pu.full_name, pu.email, pu.phone_number, pu.password_hash, pu.role, pu.is_active,
-              p.pharmacy_name, p.is_active AS pharmacy_is_active, p.verification_status
-       FROM public.pharmacy_users pu
-       JOIN public.pharmacies p ON p.pharmacy_id = pu.pharmacy_id
-       WHERE (pu.email IS NOT NULL AND LOWER(pu.email) = $1) OR (pu.phone_number IS NOT NULL AND pu.phone_number = $2)
-       LIMIT 1`,
-      [cleanEmail, identifier],
-    );
-
+    // 2. Pharmacy staff account (Pharmacy Administrator, Pharmacist, Sales Officer)
     if (pharmacyUserResult.rows.length > 0) {
       const pUser = pharmacyUserResult.rows[0];
 
@@ -411,11 +430,12 @@ export class AuthService {
             throw new ForbiddenException('Your pharmacy account is suspended or inactive.');
           }
 
-          // Update last_login_at
-          await this.db.query(
-            'UPDATE public.pharmacy_users SET last_login_at = CURRENT_TIMESTAMP WHERE pharmacy_user_id = $1',
-            [pUser.pharmacy_user_id],
-          );
+          // Record the login without making the user wait for it.
+          this.db
+            .query('UPDATE public.pharmacy_users SET last_login_at = CURRENT_TIMESTAMP WHERE pharmacy_user_id = $1', [
+              pUser.pharmacy_user_id,
+            ])
+            .catch((err: Error) => this.logger.warn(`Could not record last login: ${err.message}`));
 
           const rawRole = pUser.role === 'OWNER' ? 'PHARMACY_ADMIN' : pUser.role;
           const role = (rawRole || 'PHARMACY_ADMIN') as UserRole;
@@ -456,15 +476,7 @@ export class AuthService {
       }
     }
 
-    // 3. Fallback: Check direct pharmacy account (from pharmacies table)
-    const pharmacyResult = await this.db.query(
-      `SELECT pharmacy_id, pharmacy_name, email, phone_number, password_hash, is_active, verification_status 
-       FROM public.pharmacies 
-       WHERE LOWER(email) = $1 OR phone_number = $2 
-       LIMIT 1`,
-      [cleanEmail, identifier],
-    );
-
+    // 3. Fallback: direct pharmacy account (from pharmacies table)
     if (pharmacyResult.rows.length > 0) {
       const pharmacy = pharmacyResult.rows[0];
 
@@ -504,15 +516,7 @@ export class AuthService {
       }
     }
 
-    // 3. Check admin account
-    const adminResult = await this.db.query(
-      `SELECT admin_id, full_name, email, phone_number, password_hash, is_active, must_change_password 
-       FROM public.admins 
-       WHERE LOWER(email) = $1 OR phone_number = $2 
-       LIMIT 1`,
-      [cleanEmail, identifier],
-    );
-
+    // 4. Admin account
     if (adminResult.rows.length > 0) {
       const admin = adminResult.rows[0];
 
