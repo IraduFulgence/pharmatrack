@@ -1,238 +1,106 @@
-Pharmatrack - Digital Pharmacy Management System
+# PharmaTrack
 
-Pharmatrack is a comprehensive, multi-tenant digital health coordination platform designed to bridge the gap between patients and pharmacies. It streamlines prescription handling, inventory management, order fulfillment, and pharmacy verification, ensuring patients get the medicine they need safely and efficiently.
-📑 Table of Contents
+**Find your medicine without going from pharmacy to pharmacy.**
 
-    System Architecture
+PharmaTrack connects patients with pharmacies in Rwanda. Patients use a phone app to see which pharmacy near them has a medicine right now, order it, and pick it up. Pharmacies use a website to manage their stock, sales and orders.
 
-    User Roles & Modules
+---
 
-    Key Features
+## Why PharmaTrack?
 
-    Technology Stack
+- **No more wasted trips.** See which nearby pharmacies have your medicine before you leave home, with the price and the way there.
+- **Order ahead, pick up later.** Book your medicine and collect it when the pharmacy has it ready.
+- **Safer medicine.** Every medicine shows what it treats and who can take it, including the ages it's meant for. Medicines that need a doctor's prescription can only be ordered with one.
+- **One account for the whole family.** Parents can add their children and order medicine for anyone in the family.
+- **Better-run pharmacies.** Pharmacies know what they have, what is about to expire and what needs reordering.
 
-    Project Structure
+---
 
-    Getting Started
+## Who is it for?
 
-    Environment Variables
+### 👤 Patients — the PharmaTrack app
 
-    API Documentation
+- Search for a medicine by its name, by what it treats (for example *fever* or *headache*) or by type (for example *painkillers*).
+- See nearby pharmacies that have it, how far they are and their prices.
+- Put medicines in your cart and order them for pickup.
+- Pay when you collect, or with Mobile Money.
+- Use your prescription number to find exactly what your doctor prescribed.
+- Order for your children or other family members.
+- Chat with a pharmacy to ask a question.
+- Follow your order until it's ready.
 
-🏗 System Architecture
+You need to be **18 or older** to create an account. Children are added by a parent.
 
-Pharmatrack is built as a modern, decoupled application:
+### 🏥 Pharmacies — the PharmaTrack website
 
-    Frontend: A Single Page Application (SPA) built with React.js, Vite, and Tailwind CSS.
+- Keep track of every medicine in stock, with expiry dates.
+- Get warnings when stock is low or medicines are about to expire.
+- Sell at the counter, with receipts and sales history.
+- Receive online orders from patients and mark them ready for pickup.
+- See who an order is for (for example a child) and their age.
+- Handle insurance and the insurers they accept.
+- Give staff their own accounts (pharmacists, sales officers).
 
-    Backend: A RESTful API built with NestJS (Node.js framework) and PostgreSQL.
+### 🛡️ PharmaTrack administrators
 
-    Authentication: JWT (JSON Web Tokens) based, with Role-Based Access Control (RBAC).
+- Check every new pharmacy's licence and documents before it can join.
+- Keep the list of medicines up to date: what each one treats, its type, who can take it and how.
+- Look after patient and administrator accounts.
 
-    File Storage: Local disk storage (via Multer) for pharmacy compliance documents.
+---
 
-👥 User Roles & Modules
+## How it works
 
-The system is divided into three distinct user roles, each with their own dedicated dashboard and permissions.
-1. 👤 Patient (Client)
+1. **Search.** A patient looks for a medicine in the app.
+2. **Choose.** The app shows nearby pharmacies that have it, nearest first.
+3. **Order.** The patient orders it, and adds a prescription if the medicine needs one.
+4. **Check.** PharmaTrack makes sure the medicine is in stock and suitable for the person's age, and that the prescription is valid.
+5. **Prepare.** The pharmacy accepts the order and gets it ready.
+6. **Collect.** The patient is told it's ready, goes to the pharmacy, pays and picks it up.
 
-Focuses on finding and ordering medicine.
+---
 
-    Registration & Login: Create an account manually or via Google OAuth.
+## Families
 
-    Profile: Manage personal details (Date of Birth, Gender, Contact).
+A parent (or their spouse) can set up a family in the app:
 
-    Search Medicine: Locate nearby pharmacies that have specific medicines in stock.
+- Add children and other dependents who don't have their own phone or account.
+- Invite another adult who already has an account to join.
+- Order medicine for any family member. The pharmacy sees who it's for and their age.
 
-    Upload Prescription: Submit a photo/PDF of a doctor's prescription.
+---
 
-    Order Tracking: Track the status of medicine orders (Pending, Ready, Out for Delivery).
+## Languages
 
-2. 🏥 Pharmacy Partner
+The app is available in **English** and **Kinyarwanda**. The website is available in **English**, **Kinyarwanda** and **French**.
 
-Focuses on managing inventory, processing orders, and fulfilling prescriptions.
+---
 
-    Registration: Register a pharmacy account with TIN, RDB Certificate, and Pharmacy License.
+## Your safety and privacy
 
-    Dashboard: Real-time overview of daily stats, low stock alerts, and pending tasks.
+- Every pharmacy is checked by PharmaTrack before patients can order from it.
+- Medicines that need a prescription can't be ordered without one.
+- Medicines can't be ordered for someone outside the ages they're meant for.
+- Passwords are stored securely, and you are signed out automatically after 5 minutes without activity.
+- Patients only see their own prescriptions (and their family's, if they manage the family).
 
-    Inventory Management (Core):
+---
 
-        Stock-In: Receive new batches of medicine.
+## Words you might see
 
-        Adjustments: Record damages, expiries, losses, or physical counts.
+| Word | What it means |
+|---|---|
+| **Prescription (ordonnance)** | A doctor's note saying which medicine you need. Some medicines can only be sold with one. |
+| **Prescription number** | The number on your prescription, or the code sent to you by SMS. |
+| **Rx** | A short label for a medicine that needs a prescription. |
+| **Pickup** | Collecting your order at the pharmacy yourself. |
+| **Marketplace** | The shop in the app, showing medicines that pharmacies have in stock. |
+| **Batch** | One delivery of a medicine to a pharmacy, with its own expiry date. |
+| **Family head** | The person who manages a family in the app. |
 
-        Alerts: System-generated warnings for low stock and expiring batches (FEFO).
+---
 
-        Catalogue: Register new medicines into the global catalogue.
+## Get PharmaTrack
 
-        Reports: Generate valuation and transaction reports (CSV/JSON).
-
-    Prescription Management: Review incoming patient prescriptions and update statuses.
-
-    Order Management: View, process, and assign delivery/pickup statuses for patient orders.
-
-    Settings: Manage pharmacy location (via map), view submitted documents, and track verification status.
-
-3. 🛡 Administrator (System Admin)
-
-Focuses on platform moderation, compliance, and user management.
-
-    Global Dashboard: Monitor total system stats (Total Pharmacies, Pending Approvals, Total Patients).
-
-    Pharmacy Verification: Review submitted documents (License, RDB) to Approve or Reject pharmacy applications.
-
-    Patient Management: View, edit, suspend, or reactivate patient accounts.
-
-    Admin Management: Create and manage other system administrators (Super Admin feature).
-
-    Audit Logs: Track all critical actions performed by system admins.
-
-✨ Key Features
-
-    FEFO Tracking: First-Expired, First-Out logic for inventory batches to prevent dispensing expired medicine.
-
-    Real-time Alerts: Automated notifications for low stock and near-expiry items.
-
-    Document Verification Flow: Secure upload and admin review of legal pharmacy documents before granting system access.
-
-    Responsive UI: Fully responsive dashboards with both Light and Dark modes.
-
-    Multi-Language: (i18n) Support for English, French, and Kinyarwanda.
-
-    Google OAuth: Faster onboarding for patients.
-
-💻 Technology Stack
-Frontend
-
-    Framework: React 18 (with Vite)
-
-    Routing: React Router DOM v6
-
-    Styling: Tailwind CSS
-
-    Icons: Lucide React
-
-    Charts: Recharts
-
-    Maps: React Leaflet (OpenStreetMap)
-
-    State/API: Context API + Fetch API
-
-Backend
-
-    Framework: NestJS
-
-    Database: PostgreSQL
-
-    ORM: Raw SQL (via pg pool)
-
-    Auth: Passport-JWT & bcrypt
-
-    File Upload: Multer
-
-    Validation: Class-validator & Class-transformer
-
-📂 Project Structure
-text
-
-pharmatrack/
-├── backend/                  # NestJS Application
-│   ├── src/
-│   │   ├── admin/            # Admin controllers & services
-│   │   ├── auth/             # Login, Register, JWT strategy
-│   │   ├── inventory/        # Medicine, Batches, Alerts, Reports
-│   │   ├── sales/           # sales processing
-│   │   ├── prescriptions/    # Prescription handling
-│   │   ├── upload/           # File upload service (Multer)
-│   │   ├── database/         # Database connection service
-│   │   └── main.ts           # App entry point
-│   └── uploads/              # Local file storage (Pharmacy docs)
-│
-├── frontend/                 # React Application
-│   ├── src/
-│   │   ├── components/       # Reusable UI (Navbar, Sidebar, Modals)
-│   │   ├── pages/            # Page views
-│   │   │   ├── admin/        # Admin dashboard views
-│   │   │   ├── dashboard/    # Pharmacy dashboard views
-│   │   │   ├── patient/      # Patient views
-│   │   │   ├── login.jsx
-│   │   │   └── register.jsx
-│   │   ├── services/         # API call services (auth, inventory)
-│   │   ├── locales/          # i18n translations (en, fr, rw)
-│   │   ├── utils/            # Helper functions
-│   │   └── App.jsx           # Main Router configuration
-│   └── vite.config.js
-└── README.md
-
-🚀 Getting Started
-Prerequisites
-
-    Node.js (v18 or higher)
-
-    PostgreSQL (v14 or higher)
-
-    npm or yarn
-
-1. Database Setup
-
-Create a PostgreSQL database named pharmatrack_db and run the provided SQL schema file (if available) to create the necessary tables.
-2. Backend Setup
-bash
-
-cd backend
-npm install
-
-Create a .env file in the backend folder:
-env
-
-PORT=3000
-DATABASE_URL=postgresql://postgres:password@localhost:5432/pharmatrack_db
-JWT_SECRET=your_super_secret_key
-JWT_EXPIRES_IN=7d
-UPLOAD_DIR=./uploads
-
-Start the backend:
-bash
-
-npm run start:dev
-
-The backend should be running on http://localhost:3000.
-3. Frontend Setup
-
-Open a new terminal:
-bash
-
-cd frontend
-npm install
-
-Create a .env file in the frontend folder:
-env
-
-VITE_API_URL=http://localhost:3000/api
-
-Start the frontend:
-bash
-
-npm run dev
-
-The frontend should be running on http://localhost:5173.
-📡 API Documentation (Swagger)
-
-The backend is fully documented using Swagger. Once the backend is running, navigate to:
-
-http://localhost:3000/api/docs
-
-This interface allows you to view all endpoints, required parameters, and test the APIs directly with authentication.
-🔒 Security Features
-
-    Password Hashing: Bcrypt (10 rounds).
-
-    Input Sanitization: DTOs with class-validator to prevent malformed data.
-
-    Role Guards: Backend routes are protected by @Roles('ADMIN'), @Roles('PHARMACY'), etc.
-
-    File Validation: Multer filters ensure only PDF, JPEG, and PNG files are uploaded for compliance documents.
-
-    CORS: Configured to allow requests only from the frontend origin.
-
+- **Pharmacies:** register on the PharmaTrack website. Your account opens once your documents are approved.
+- **Patients:** the mobile app is coming soon to Google Play and the App Store.
