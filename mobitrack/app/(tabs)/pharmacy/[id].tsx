@@ -7,12 +7,20 @@ import {
   SafeAreaView,
   Platform,
   ActivityIndicator,
-  ScrollView,
   Linking,
   Alert,
 } from 'react-native';
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
-import MapViewDirections from 'react-native-maps-directions';
+import {
+  Camera,
+  type CameraRef,
+  LineLayer,
+  MapView,
+  MarkerView,
+  ShapeSource,
+  UserLocation,
+} from '@maplibre/maplibre-react-native';
+import * as Location from 'expo-location';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Ionicons,
@@ -23,13 +31,62 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useLocation } from '@/hooks/useLocation';
 import { chatService } from '@/src/api/chat/chatService';
+import {
+  directionsService,
+  Route,
+  RoutePoint,
+  TravelMode,
+} from '@/src/api/directions/directionsService';
+import {
+  cumulativeDistances,
+  describeStep,
+  formatDistance,
+  MANEUVER_ICONS,
+  metersBetween,
+  routeProgress,
+  RouteProgress,
+} from '@/src/navigation/routeProgress';
 
+/**
+ * Free OpenStreetMap-based map style: no account, no key, no card.
+ * The "© OpenStreetMap" credit in the corner is required, so keep attribution on.
+ */
+const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+/** Space around the route when showing the whole trip: [top, right, bottom, left]. */
+const MAP_PADDING = [100, 50, 320, 50];
 
-const GOOGLE_MAPS_APIKEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? '';
+/** MapLibre takes [longitude, latitude]. */
+const lngLat = (p: RoutePoint): [number, number] => [p.longitude, p.latitude];
+
+const lineFeature = (points: RoutePoint[]): GeoJSON.Feature<GeoJSON.LineString> => ({
+  type: 'Feature',
+  properties: {},
+  geometry: { type: 'LineString', coordinates: points.map(lngLat) },
+});
+/** Closer than this to the pharmacy counts as arrived. */
+const ARRIVAL_M = 30;
+/** Further than this from the route (plus GPS inaccuracy) counts as off route. */
+const OFF_ROUTE_M = 50;
+/** Wait at least this long between new routes, to protect the routing quota. */
+const REROUTE_GAP_MS = 15_000;
+/** Shorter trips default to walking. */
+const WALKING_DEFAULT_M = 1500;
+const KEEP_AWAKE_TAG = 'pharmacy-navigation';
+
+const formatDuration = (seconds: number) => {
+  const min = Math.max(1, Math.round(seconds / 60));
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+};
+
+const clockTime = (date: Date) =>
+  `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
 export default function PharmacyDetailScreen() {
   const router = useRouter();
   const { t } = useTranslation();
+  // Plain-signature wrapper for the navigation helpers.
+  const translate = (key: string, fallback: string, options?: Record<string, unknown>) =>
+    String(t(key, { defaultValue: fallback, ...options }));
   const {
     location: userLocation,
     hasPermission,
@@ -38,7 +95,7 @@ export default function PharmacyDetailScreen() {
     isLoading: isLocating,
   } = useLocation();
 
-  const mapRef = useRef<MapView>(null);
+  const cameraRef = useRef<CameraRef>(null);
 
   const params = useLocalSearchParams();
 
@@ -65,14 +122,26 @@ export default function PharmacyDetailScreen() {
   const hasValidCoords =
     Number.isFinite(pharmacy.latitude) && Number.isFinite(pharmacy.longitude);
 
-     const [routeInfo, setRouteInfo] = useState<{
-    distance: string;
-    duration: string;
-  } | null>(null);
   const [isMapReady, setIsMapReady] = useState(false);
-  const [showRoute, setShowRoute] = useState(true);
-  const [routeError, setRouteError] = useState(false);
   const [isOpeningChat, setIsOpeningChat] = useState(false);
+
+  // Route
+  const [chosenMode, setChosenMode] = useState<TravelMode | null>(null);
+  const [routeFrom, setRouteFrom] = useState<RoutePoint | null>(null); // set when rerouting
+  const [route, setRoute] = useState<Route | null>(null);
+  const [isRouting, setIsRouting] = useState(false);
+  const [routeError, setRouteError] = useState(false);
+
+  // Navigation
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [livePosition, setLivePosition] = useState<Location.LocationObject | null>(null);
+  const [progress, setProgress] = useState<RouteProgress | null>(null);
+  const [arrived, setArrived] = useState(false);
+  const isNavigatingRef = useRef(false);
+  const hintIndexRef = useRef(0);
+  const offRouteCountRef = useRef(0);
+  const lastRerouteRef = useRef(0);
+  isNavigatingRef.current = isNavigating;
 
   // Opens (or reuses) this patient's conversation with the pharmacy, then shows it.
   const openChat = async () => {
@@ -103,27 +172,172 @@ export default function PharmacyDetailScreen() {
     ? { latitude: pharmacy.latitude, longitude: pharmacy.longitude }
     : null;
 
-  
-  useEffect(() => {
-    if (!isMapReady || !mapRef.current || !origin || !destination) return;
-    mapRef.current.fitToCoordinates([origin, destination], {
-      edgePadding: { top: 100, right: 50, bottom: 300, left: 50 },
-      animated: true,
-    });
-  }, [isMapReady, origin?.latitude, origin?.longitude, destination?.latitude, destination?.longitude]);
+  // Walk to nearby pharmacies, drive to far ones, unless the patient picks.
+  const straightLineM = origin && destination ? metersBetween(origin, destination) : null;
+  const mode: TravelMode =
+    chosenMode ?? (straightLineM !== null && straightLineM < WALKING_DEFAULT_M ? 'walking' : 'driving');
 
- 
+  // Ask for the road route. Rounded to about 11 m so GPS jitter doesn't trigger new requests.
+  const from = routeFrom ?? origin;
+  const fromKey = from ? `${from.latitude.toFixed(4)},${from.longitude.toFixed(4)}` : null;
+  useEffect(() => {
+    if (!from || !destination) return;
+    let cancelled = false;
+    setIsRouting(true);
+    directionsService
+      .getRoute(from, destination, mode)
+      .then((r) => {
+        if (cancelled) return;
+        setRoute(r);
+        setRouteError(false);
+        hintIndexRef.current = 0;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.warn('Directions error:', err?.message);
+        // While navigating, keep following the old route rather than losing it.
+        if (!isNavigatingRef.current) {
+          setRoute(null);
+          setRouteError(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsRouting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fromKey, mode, destination?.latitude, destination?.longitude]);
+
+  const cumulative = useMemo(() => (route ? cumulativeDistances(route.coordinates) : []), [route]);
+
+  const fitRoute = () => {
+    if (!cameraRef.current || !origin || !destination) return;
+    const points = route?.coordinates ?? [origin, destination];
+    const lngs = points.map((p) => p.longitude);
+    const lats = points.map((p) => p.latitude);
+    cameraRef.current.fitBounds(
+      [Math.max(...lngs), Math.max(...lats)], // north-east
+      [Math.min(...lngs), Math.min(...lats)], // south-west
+      MAP_PADDING,
+      800,
+    );
+  };
+
+  // Show the whole trip, except while navigating (then the camera follows the patient).
+  useEffect(() => {
+    if (isMapReady && !isNavigating) fitRoute();
+  }, [isMapReady, isNavigating, route, destination?.latitude, destination?.longitude]);
+
+  // Live GPS only while navigating. The screen stays on, and both stop when navigation ends
+  // or the patient leaves this screen.
+  useEffect(() => {
+    if (!isNavigating) return;
+    let subscription: Location.LocationSubscription | null = null;
+    let stopped = false;
+
+    activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    Location.watchPositionAsync(
+      { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 2000, distanceInterval: 5 },
+      setLivePosition,
+    )
+      .then((sub) => {
+        if (stopped) sub.remove();
+        else subscription = sub;
+      })
+      .catch(() => {
+        setIsNavigating(false);
+        Alert.alert(t('nav.gpsFailed', 'Could not follow your location. Check that location is on.'));
+      });
+
+    return () => {
+      stopped = true;
+      subscription?.remove();
+      Promise.resolve(deactivateKeepAwake(KEEP_AWAKE_TAG)).catch(() => undefined);
+    };
+  }, [isNavigating]);
+
+  // Each GPS update: where are we on the route, follow with the camera, reroute or arrive.
+  useEffect(() => {
+    if (!isNavigating || !livePosition || !route || !destination) return;
+    const position = {
+      latitude: livePosition.coords.latitude,
+      longitude: livePosition.coords.longitude,
+    };
+
+    const p = routeProgress(route.coordinates, cumulative, route.steps, position, hintIndexRef.current);
+    hintIndexRef.current = p.segmentIndex;
+    setProgress(p);
+
+    if (metersBetween(position, destination) < ARRIVAL_M || p.remainingM < 15) {
+      setIsNavigating(false);
+      setArrived(true);
+      setProgress(null);
+      return;
+    }
+
+    // Heading is only meaningful while moving.
+    const { heading, speed } = livePosition.coords;
+    cameraRef.current?.setCamera({
+      centerCoordinate: lngLat(position),
+      pitch: 45,
+      zoomLevel: 17,
+      animationDuration: 800,
+      animationMode: 'easeTo',
+      ...(heading != null && heading >= 0 && (speed ?? 0) > 0.5 ? { heading } : {}),
+    });
+
+    // Off route on two fixes in a row (one bad GPS reading isn't enough): get a new route from here.
+    const accuracy = Math.min(livePosition.coords.accuracy ?? 0, 30);
+    offRouteCountRef.current = p.offRouteM > OFF_ROUTE_M + accuracy ? offRouteCountRef.current + 1 : 0;
+    if (offRouteCountRef.current >= 2 && Date.now() - lastRerouteRef.current > REROUTE_GAP_MS) {
+      lastRerouteRef.current = Date.now();
+      offRouteCountRef.current = 0;
+      setRouteFrom(position);
+    }
+  }, [livePosition]);
+
+  const startNavigation = () => {
+    if (!route) return;
+    hintIndexRef.current = 0;
+    offRouteCountRef.current = 0;
+    setArrived(false);
+    setProgress(null);
+    setLivePosition(null);
+    setIsNavigating(true);
+    if (origin) {
+      cameraRef.current?.setCamera({
+        centerCoordinate: lngLat(origin),
+        pitch: 45,
+        zoomLevel: 17,
+        animationDuration: 800,
+        animationMode: 'easeTo',
+      });
+    }
+  };
+
+  const endNavigation = () => {
+    setIsNavigating(false);
+    setProgress(null);
+    setLivePosition(null);
+  };
+
+  // Backup only: hand over to the phone's own maps app (Google Maps or Apple Maps).
   const openExternalNavigation = () => {
     if (!destination) return;
-    const scheme = Platform.select({ ios: 'maps:0,0?q=', android: 'geo:0,0?q=' });
     const latLng = `${destination.latitude},${destination.longitude}`;
-    const label = pharmacy.name;
+    const label = encodeURIComponent(pharmacy.name);
     const url = Platform.select({
-      ios: `${scheme}${label}@${latLng}`,
-      android: `${scheme}${latLng}(${label})`,
+      // Apple's documented link; it opens the Maps app with directions to the pharmacy.
+      ios: `https://maps.apple.com/?daddr=${latLng}&q=${label}`,
+      android: `geo:0,0?q=${latLng}(${label})`,
+      default: `https://www.openstreetmap.org/directions?route=%3B${encodeURIComponent(latLng)}`,
     });
-    if (url) Linking.openURL(url);
+    Linking.openURL(url).catch(() =>
+      Alert.alert(t('pharmacy.noMapsApp', 'No maps app found on this phone.')),
+    );
   };
+
   if (!hasValidCoords) {
     return (
       <SafeAreaView style={styles.container}>
@@ -196,161 +410,255 @@ export default function PharmacyDetailScreen() {
 
   if (!origin || !destination) return null;
 
+  // While navigating, draw only the part of the route still ahead.
+  const linePath =
+    route && isNavigating && progress
+      ? [progress.snapped, ...route.coordinates.slice(progress.segmentIndex + 1)]
+      : route?.coordinates ?? null;
+
+  const nextStep = progress?.nextStep ?? null;
+  const remainingS = progress ? progress.remainingS : route ? route.duration_min * 60 : null;
+  const remainingM = progress ? progress.remainingM : route ? route.distance_km * 1000 : null;
+  const timeLabel =
+    mode === 'walking' ? t('pharmacy.walkTime', 'Walk time') : t('pharmacy.driveTime', 'Drive time');
+
   return (
     <SafeAreaView style={styles.container}>
       {/* Map View */}
       <View style={styles.mapContainer}>
         <MapView
-          ref={mapRef}
           style={styles.map}
-          provider={PROVIDER_GOOGLE}
-          initialRegion={{
-            latitude: origin.latitude,
-            longitude: origin.longitude,
-            latitudeDelta: 0.05,
-            longitudeDelta: 0.05,
-          }}
-          onMapReady={() => setIsMapReady(true)}
-          showsUserLocation={true}
-          showsMyLocationButton={false}
+          mapStyle={MAP_STYLE_URL}
+          onDidFinishLoadingMap={() => setIsMapReady(true)}
+          logoEnabled={false}
+          attributionEnabled={true}
+          compassEnabled={isNavigating}
         >
-          
-          <Marker identifier="origin" coordinate={origin} anchor={{ x: 0.5, y: 0.5 }}>
-            <View style={styles.userDot} />
-          </Marker>
+          <Camera
+            ref={cameraRef}
+            defaultSettings={{ centerCoordinate: lngLat(origin), zoomLevel: 14 }}
+          />
 
-          {/* Destination Marker */}
-          <Marker
-            identifier="destination"
-            coordinate={destination}
-            title={pharmacy.name}
-            description={pharmacy.address}
-          >
+          {/* The patient's live position (blue dot, with direction while navigating) */}
+          <UserLocation visible showsUserHeadingIndicator={isNavigating} />
+
+          {/* Road route (OpenStreetMap, via our backend) */}
+          {linePath ? (
+            <ShapeSource id="route" shape={lineFeature(linePath)}>
+              <LineLayer
+                id="route-line"
+                style={{
+                  lineColor: '#007a55',
+                  lineWidth: isNavigating ? 7 : 5,
+                  lineCap: 'round',
+                  lineJoin: 'round',
+                }}
+              />
+            </ShapeSource>
+          ) : (
+            // Straight dashed line while the route loads, or if it can't be found
+            <ShapeSource id="straight-line" shape={lineFeature([origin, destination])}>
+              <LineLayer
+                id="straight-line-layer"
+                style={{ lineColor: '#007a55', lineWidth: 4, lineDasharray: [2, 1.5] }}
+              />
+            </ShapeSource>
+          )}
+
+          {/* Where the patient started (the live dot takes over while navigating) */}
+          {!isNavigating && (
+            <MarkerView coordinate={lngLat(origin)} anchor={{ x: 0.5, y: 0.5 }}>
+              <View style={styles.userDot} />
+            </MarkerView>
+          )}
+
+          {/* The pharmacy */}
+          <MarkerView coordinate={lngLat(destination)} anchor={{ x: 0.5, y: 0.5 }} allowOverlap>
             <View style={styles.markerContainer}>
               <FontAwesome5 name="clinic-medical" size={20} color="white" />
             </View>
-          </Marker>
-
-          {/* Route Line (Google directions) */}
-          {showRoute && GOOGLE_MAPS_APIKEY ? (
-            <MapViewDirections
-              origin={origin}
-              destination={destination}
-              apikey={GOOGLE_MAPS_APIKEY}
-              strokeWidth={5}
-              strokeColor="#007a55"
-              mode="DRIVING"
-              onReady={(result) => {
-                setRouteInfo({
-                  distance: result.distance.toFixed(1) + ' km',
-                  duration: result.duration.toFixed(0) + ' min',
-                });
-                setRouteError(false);
-              }}
-              onError={(errorMessage) => {
-                console.error('Directions Error:', errorMessage);
-                setShowRoute(false);
-                setRouteError(true);
-              }}
-            />
-          ) : (
-            // Fallback straight line when we have no API key or directions failed
-            <Polyline
-              coordinates={[origin, destination]}
-              strokeWidth={4}
-              strokeColor="#007a55"
-              lineDashPattern={[8, 6]}
-            />
-          )}
+          </MarkerView>
         </MapView>
 
+        {/* Next turn, while navigating */}
+        {isNavigating && (
+          <View style={styles.turnBanner}>
+            {nextStep && progress ? (
+              <>
+                <MaterialCommunityIcons
+                  name={MANEUVER_ICONS[nextStep.type as keyof typeof MANEUVER_ICONS] ?? 'navigation'}
+                  size={40}
+                  color="white"
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.turnDistance}>{formatDistance(progress.distanceToNextM)}</Text>
+                  <Text style={styles.turnText} numberOfLines={2}>{describeStep(nextStep, translate)}</Text>
+                </View>
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color="white" />
+                <Text style={styles.turnText}>
+                  {isRouting ? t('nav.rerouting', 'Finding a new route…') : t('nav.locating', 'Finding your position…')}
+                </Text>
+              </>
+            )}
+          </View>
+        )}
       </View>
 
       {/* Bottom Info Sheet */}
       <View style={styles.bottomSheet}>
-        {/* Header Row */}
-        <View style={styles.sheetHeader}>
-          <View style={styles.pharmacyInfo}>
-            <Text style={styles.pharmacyName}>{pharmacy.name}</Text>
-            <View style={styles.addressRow}>
-              <Feather name="map-pin" size={14} color="#667085" />
-              <Text style={styles.pharmacyAddress} numberOfLines={1}>
-                {pharmacy.address}
-              </Text>
+        {isNavigating ? (
+          <>
+            {/* Navigating: what's left, and the way out */}
+            <View style={styles.navSummary}>
+              <View>
+                <Text style={styles.navTime}>
+                  {remainingS !== null ? formatDuration(remainingS) : '--'}
+                </Text>
+                <Text style={styles.navMeta}>
+                  {[
+                    remainingM !== null ? formatDistance(remainingM) : null,
+                    remainingS !== null
+                      ? t('nav.arriveAt', 'arrive {{time}}', { time: clockTime(new Date(Date.now() + remainingS * 1000)) })
+                      : null,
+                  ].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              <Text style={styles.navPharmacy} numberOfLines={1}>{pharmacy.name}</Text>
             </View>
-          </View>
-          <TouchableOpacity
-            style={styles.chatButton}
-            onPress={openChat}
-            disabled={isOpeningChat}
-          >
-            {isOpeningChat ? (
-              <ActivityIndicator size="small" color="#007a55" />
-            ) : (
-              <Feather name="message-circle" size={22} color="#007a55" />
+            <View style={styles.actionRow}>
+              <TouchableOpacity style={styles.endButton} onPress={endNavigation}>
+                <Feather name="x" size={20} color="#B42318" />
+                <Text style={styles.endButtonText}>{t('nav.end', 'End')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.secondaryButton}
+                onPress={openExternalNavigation}
+                accessibilityLabel={t('pharmacy.openInMaps', 'Open in maps app')}
+              >
+                <MaterialCommunityIcons name="open-in-new" size={22} color="#007a55" />
+              </TouchableOpacity>
+            </View>
+          </>
+        ) : (
+          <>
+            {/* Header Row */}
+            <View style={styles.sheetHeader}>
+              <View style={styles.pharmacyInfo}>
+                <Text style={styles.pharmacyName}>{pharmacy.name}</Text>
+                <View style={styles.addressRow}>
+                  <Feather name="map-pin" size={14} color="#667085" />
+                  <Text style={styles.pharmacyAddress} numberOfLines={1}>
+                    {pharmacy.address}
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.chatButton}
+                onPress={openChat}
+                disabled={isOpeningChat}
+              >
+                {isOpeningChat ? (
+                  <ActivityIndicator size="small" color="#007a55" />
+                ) : (
+                  <Feather name="message-circle" size={22} color="#007a55" />
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.divider} />
+
+            {arrived && (
+              <View style={styles.arrivedCard}>
+                <MaterialCommunityIcons name="flag-checkered" size={22} color="#007a55" />
+                <Text style={styles.arrivedText}>
+                  {t('nav.arrived', 'You have arrived at {{name}}.', { name: pharmacy.name })}
+                </Text>
+              </View>
             )}
-          </TouchableOpacity>
-        </View>
 
-        <View style={styles.divider} />
+            {/* Walk or drive */}
+            <View style={styles.modeRow}>
+              {(['walking', 'driving'] as TravelMode[]).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.modePill, mode === m && styles.modePillActive]}
+                  onPress={() => {
+                    setChosenMode(m);
+                    setRouteFrom(null);
+                  }}
+                >
+                  <MaterialCommunityIcons
+                    name={m === 'walking' ? 'walk' : 'car'}
+                    size={18}
+                    color={mode === m ? 'white' : '#007a55'}
+                  />
+                  <Text style={[styles.modeText, mode === m && styles.modeTextActive]}>
+                    {m === 'walking' ? t('nav.walk', 'Walk') : t('nav.drive', 'Drive')}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
 
-        {/* Route Stats Row */}
-        <View style={styles.statsRow}>
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>{t('pharmacy.distance', 'Distance')}</Text>
-            <Text style={styles.statValue}>
-              {routeInfo ? routeInfo.distance : '-- km'}
-            </Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>{t('pharmacy.driveTime', 'Drive time')}</Text>
-            <Text style={styles.statValue}>
-              {routeInfo ? routeInfo.duration : '-- min'}
-            </Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>{t('pharmacy.status', 'Status')}</Text>
-            <Text style={[styles.statValue, { color: '#007a55' }]}>{t('pharmacy.open', 'Open')}</Text>
-          </View>
-        </View>
+            {/* Route Stats Row */}
+            <View style={styles.statsRow}>
+              <View style={styles.statBox}>
+                <Text style={styles.statLabel}>{t('pharmacy.distance', 'Distance')}</Text>
+                <Text style={styles.statValue}>
+                  {route ? `${route.distance_km.toFixed(1)} km` : '-- km'}
+                </Text>
+              </View>
+              <View style={styles.statBox}>
+                <Text style={styles.statLabel}>{timeLabel}</Text>
+                <Text style={styles.statValue}>
+                  {route ? formatDuration(route.duration_min * 60) : '-- min'}
+                </Text>
+              </View>
+              <View style={styles.statBox}>
+                <Text style={styles.statLabel}>{t('pharmacy.status', 'Status')}</Text>
+                <Text style={[styles.statValue, { color: '#007a55' }]}>{t('pharmacy.open', 'Open')}</Text>
+              </View>
+            </View>
 
-        {routeError && (
-          <Text style={styles.routeErrorText}>
-            {t(
-              'pharmacy.routeUnavailable',
-              'Live route unavailable — showing straight line. Check your Google Maps API key.'
+            {routeError && (
+              <Text style={styles.routeErrorText}>
+                {t(
+                  'pharmacy.routeUnavailable',
+                  'Road route unavailable, showing a straight line. You can still open your maps app.'
+                )}
+              </Text>
             )}
-          </Text>
+
+            {/* Action Buttons */}
+            <View style={styles.actionRow}>
+              <TouchableOpacity
+                style={[styles.primaryButton, !route && styles.primaryButtonDisabled]}
+                onPress={startNavigation}
+                disabled={!route}
+              >
+                {isRouting && !route ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Feather name="navigation" size={20} color="white" />
+                )}
+                <Text style={styles.primaryButtonText}>
+                  {arrived ? t('nav.navigateAgain', 'Navigate again') : t('nav.start', 'Start navigation')}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.secondaryButton}
+                onPress={openExternalNavigation}
+                accessibilityLabel={t('pharmacy.openInMaps', 'Open in maps app')}
+              >
+                {/* Backup: opens the phone's own maps app */}
+                <MaterialCommunityIcons name="open-in-new" size={22} color="#007a55" />
+              </TouchableOpacity>
+            </View>
+          </>
         )}
-
-        {/* Action Buttons */}
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.primaryButton}
-            onPress={() => {
-              if (mapRef.current && origin && destination) {
-                mapRef.current.fitToCoordinates([origin, destination], {
-                  edgePadding: { top: 100, right: 50, bottom: 300, left: 50 },
-                  animated: true,
-                });
-              }
-            }}
-          >
-            <Feather name="navigation" size={20} color="white" />
-            <Text style={styles.primaryButtonText}>{t('pharmacy.showRoute', 'Show route')}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.secondaryButton}
-            onPress={openExternalNavigation}
-          >
-            <MaterialCommunityIcons
-              name="google-maps"
-              size={22}
-              color="#007a55"
-            />
-          </TouchableOpacity>
-        </View>
       </View>
     </SafeAreaView>
   );
@@ -386,23 +694,27 @@ const styles = StyleSheet.create({
     borderColor: 'white',
   },
 
-  /* Back Button */
-  backButton: {
+  /* Next-turn banner */
+  turnBanner: {
     position: 'absolute',
-    top: Platform.OS === 'ios' ? 50 : 20,
-    left: 20,
-    backgroundColor: 'white',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    justifyContent: 'center',
+    top: Platform.OS === 'android' ? 40 : 12,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 14,
+    backgroundColor: '#0B5D43',
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 8,
   },
+  turnDistance: { color: 'white', fontSize: 24, fontWeight: '800' },
+  turnText: { color: '#D1FADF', fontSize: 16, fontWeight: '600', flexShrink: 1 },
 
   /* Bottom Sheet */
   bottomSheet: {
@@ -448,6 +760,36 @@ const styles = StyleSheet.create({
 
   divider: { height: 1, backgroundColor: '#F2F4F7', marginBottom: 16 },
 
+  /* Arrived */
+  arrivedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#ECFDF3',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  arrivedText: { flex: 1, color: '#05603A', fontWeight: '700' },
+
+  /* Walk / drive */
+  modeRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+  modePill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#A6D8C4',
+    backgroundColor: 'white',
+  },
+  modePillActive: { backgroundColor: '#007a55', borderColor: '#007a55' },
+  modeText: { color: '#007a55', fontWeight: '700' },
+  modeTextActive: { color: 'white' },
+
   /* Stats Row */
   statsRow: {
     flexDirection: 'row',
@@ -478,6 +820,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
+  /* Navigating summary */
+  navSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 16,
+  },
+  navTime: { fontSize: 26, fontWeight: '800', color: '#007a55' },
+  navMeta: { fontSize: 14, color: '#667085', marginTop: 2 },
+  navPharmacy: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: '#0F2926', textAlign: 'right' },
+
   /* Action Row */
   actionRow: { flexDirection: 'row', gap: 12 },
   primaryButton: {
@@ -494,7 +848,21 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     elevation: 5,
   },
+  primaryButtonDisabled: { opacity: 0.5 },
   primaryButtonText: { color: 'white', fontSize: 16, fontWeight: '700' },
+  endButton: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 18,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#FDA29B',
+    backgroundColor: '#FEF3F2',
+  },
+  endButtonText: { color: '#B42318', fontSize: 16, fontWeight: '700' },
   secondaryButton: {
     width: 58,
     justifyContent: 'center',

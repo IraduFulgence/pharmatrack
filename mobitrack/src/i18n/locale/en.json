@@ -293,7 +293,7 @@
         "driveTime":"Drive time",
         "status":"Status",
         "open":"Open",
-        "routeUnavailable":"Live route unavailable — showing straight line. Check your Google Maps API key.",
+        "routeUnavailable":"Road route unavailable, showing a straight line. You can still open your maps app.",
         "showRoute":"Show route"
     },
     "cart":{
