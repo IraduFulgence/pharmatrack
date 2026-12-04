@@ -329,7 +329,15 @@ const ManageMedicines = () => {
                         {[m.strength, m.dosage_form, m.brand_name].filter(Boolean).join(' · ') || '—'}
                       </p>
                       {m.scope === 'PHARMACY' && (
-                        <p className="text-xs text-amber-700 mt-0.5">Added by {m.pharmacy_name || 'a pharmacy'}</p>
+                        <p className="text-xs text-amber-700 mt-0.5">
+                          {m.global_medicine_id ? `${m.pharmacy_name || 'A pharmacy'}'s own copy of a global medicine` : `Added by ${m.pharmacy_name || 'a pharmacy'}`}
+                        </p>
+                      )}
+                      {m.scope === 'CATALOGUE' && m.admin_reviewed === false && (
+                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200"
+                           title="Synced from a pharmacy's catalogue. Check the prescription flag, category and age limits, then save to mark it reviewed.">
+                          Needs review · added by {m.added_by_pharmacy || 'a pharmacy'}
+                        </p>
                       )}
                     </td>
                     <td className="px-4 py-3">

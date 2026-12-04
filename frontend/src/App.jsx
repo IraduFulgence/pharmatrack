@@ -28,6 +28,20 @@ import ContactSection from './components/contact';
 // admin pages
 import AdminDashboardOverView from './pages/admin/dashboardoverview';
 import AdminDashboard from './pages/admin/dashboard';
+// patient pages
+import PatientDashboard from './pages/patient/PatientDashboard';
+import PatientOverview from './pages/patient/PatientOverview';
+import PatientMarketplace from './pages/patient/Marketplace';
+import MedicineDetails from './pages/patient/MedicineDetails';
+import PatientCart from './pages/patient/Cart';
+import PatientOrders from './pages/patient/Orders';
+import PatientOrderDetail from './pages/patient/OrderDetail';
+import PrescriptionLookup from './pages/patient/PrescriptionLookup';
+import PatientFamily from './pages/patient/Family';
+import PatientProfile from './pages/patient/PatientProfile';
+import PatientPharmacies from './pages/patient/Pharmacies';
+import PatientPharmacyDetail from './pages/patient/PharmacyDetail';
+import PatientMessages from './pages/patient/Messages';
 import ManagePatients from './pages/admin/ManagePatients';
 import ManagePharmacies from './pages/admin/ManagePharmacies';
 import ManageAdmins from './pages/admin/ManageAdmins';
@@ -137,6 +151,24 @@ function App() {
             <Route path='sales/:id/receipt' element={<SaleReceipt />} />
             <Route path='messages' element={<Messages />} />
             <Route path='orders' element={<OnlineOrders />} />
+          </Route>
+        </Route>
+        {/* patient routes: the same features as the mobile app */}
+        <Route element={<ProtectedRoute allowedRoles={['PATIENT']} />}>
+          <Route path='/patient/dashboard' element={<PatientDashboard />}>
+            <Route index element={<PatientOverview />} />
+            <Route path='marketplace' element={<PatientMarketplace />} />
+            <Route path='medicines/:medicineId' element={<MedicineDetails />} />
+            <Route path='cart' element={<PatientCart />} />
+            <Route path='orders' element={<PatientOrders />} />
+            <Route path='orders/:orderId' element={<PatientOrderDetail />} />
+            <Route path='prescription' element={<PrescriptionLookup />} />
+            <Route path='family' element={<PatientFamily />} />
+            <Route path='profile' element={<PatientProfile />} />
+            <Route path='pharmacies' element={<PatientPharmacies />} />
+            <Route path='pharmacies/:pharmacyId' element={<PatientPharmacyDetail />} />
+            <Route path='messages' element={<PatientMessages />} />
+            <Route path='messages/:chatId' element={<PatientMessages />} />
           </Route>
         </Route>
         {/* admin route */}

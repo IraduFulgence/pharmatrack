@@ -19,6 +19,9 @@ export interface CatalogueMedicine {
   image_url?: string | null;          // e.g. /medicines/12/image (null until a photo is uploaded)
   lowest_price?: number | string | null;
   pharmacy_count?: number;
+  /** False for a medicine a verified pharmacy added that an admin hasn't reviewed yet. */
+  admin_reviewed?: boolean;
+  added_by_pharmacy?: string | null;
 }
 
 export interface PharmacyOffer {

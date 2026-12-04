@@ -135,47 +135,71 @@ describe('InventoryService', () => {
       expect(res.data.medicine_name).toBe('Azithromycin 250mg');
     });
 
-    it('should register a medicine scoped to a specific pharmacy without conflict', async () => {
-      mockDb.query
-        .mockResolvedValueOnce({ rows: [] }) // no duplicate in pharmacy 5
-        .mockResolvedValueOnce({
-          rows: [
-            {
-              medicine_id: '101',
-              pharmacy_id: 5,
-              medicine_name: 'Amoxicillin 500mg',
-              strength: '500mg',
-              dosage_form: 'Capsule',
-            },
-          ],
-        });
+    describe('registered by a pharmacy', () => {
+      let client: { query: ReturnType<typeof vi.fn> };
+      const amoxicillin = { medicineName: 'Amoxicillin 500mg', strength: '500mg', dosageForm: 'Capsule', requiresPrescription: true };
 
-      const res = await service.createMedicine(
-        {
-          medicineName: 'Amoxicillin 500mg',
-          strength: '500mg',
-          dosageForm: 'Capsule',
-        },
-        5,
-      );
+      beforeEach(() => {
+        client = { query: vi.fn() };
+        mockDb.transaction.mockImplementation((cb: (c: unknown) => unknown) => cb(client));
+      });
 
-      expect(res.success).toBe(true);
-      expect(res.data.pharmacy_id).toBe(5);
-    });
+      it('saves to the pharmacy catalogue first, then adds it to the global catalogue', async () => {
+        client.query
+          .mockResolvedValueOnce({ rows: [] }) // not in pharmacy 5's catalogue yet
+          .mockResolvedValueOnce({ rows: [] }) // not in the global catalogue either
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '200' }] }) // new global medicine
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '201' }] }) // pharmacy 5's own copy
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '200', pharmacy_id: null, medicine_name: 'Amoxicillin 500mg' }] });
 
-    it('should reject duplicate medicine in the same pharmacy', async () => {
-      mockDb.query.mockResolvedValueOnce({ rows: [{ medicine_id: '101' }] });
+        const res = await service.createMedicine(amoxicillin, 5);
 
-      await expect(
-        service.createMedicine(
-          {
-            medicineName: 'Amoxicillin 500mg',
-            strength: '500mg',
-            dosageForm: 'Capsule',
-          },
-          5,
-        ),
-      ).rejects.toThrow(BadRequestException);
+        const [globalSql, globalParams] = client.query.mock.calls[2];
+        expect(globalSql).toContain('VALUES (NULL');
+        expect(globalSql).toContain('source_pharmacy_id, admin_reviewed');
+        expect(globalParams.at(-1)).toBe(5); // remembers which pharmacy added it
+        const [copySql, copyParams] = client.query.mock.calls[3];
+        expect(copySql).toContain('global_medicine_id');
+        expect(copyParams[0]).toBe(5);
+        expect(copyParams.at(-1)).toBe(200); // linked to the global medicine
+
+        // Stock goes on the global medicine.
+        expect(res.data).toMatchObject({ medicine_id: '200', pharmacy_id: null, pharmacy_copy_id: 201, sync: 'CREATED' });
+      });
+
+      it('links to an identical global medicine instead of duplicating it', async () => {
+        client.query
+          .mockResolvedValueOnce({ rows: [] })
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '7' }] }) // already global
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '202' }] })
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '7', pharmacy_id: null }] });
+
+        const res = await service.createMedicine(amoxicillin, 5);
+
+        expect(client.query).toHaveBeenCalledTimes(4); // no new global medicine
+        expect(client.query.mock.calls[2][1].at(-1)).toBe(7);
+        expect(res.data).toMatchObject({ medicine_id: '7', sync: 'LINKED' });
+        expect(res.message).toMatch(/linked/);
+      });
+
+      it('links to the global medicine another pharmacy added a moment earlier', async () => {
+        client.query
+          .mockResolvedValueOnce({ rows: [] })
+          .mockResolvedValueOnce({ rows: [] })
+          .mockResolvedValueOnce({ rows: [] }) // insert hit the other pharmacy's new row
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '9' }] })
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '203' }] })
+          .mockResolvedValueOnce({ rows: [{ medicine_id: '9', pharmacy_id: null }] });
+
+        const res = await service.createMedicine(amoxicillin, 5);
+        expect(res.data).toMatchObject({ medicine_id: '9', sync: 'LINKED' });
+      });
+
+      it('rejects a medicine already in the pharmacy catalogue', async () => {
+        client.query.mockResolvedValueOnce({ rows: [{ medicine_id: '101' }] });
+        await expect(service.createMedicine(amoxicillin, 5)).rejects.toThrow(BadRequestException);
+        expect(client.query).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('should reject duplicate medicine name in global catalogue', async () => {
@@ -186,6 +210,72 @@ describe('InventoryService', () => {
           medicineName: 'Existing Medicine',
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('updateMedicine', () => {
+    const edit = { medicine_name: 'Panadol Extra', description: 'Our shelf name', requires_prescription: true, min_age_years: 3 };
+
+    it("edits a pharmacy's own copy of a global medicine, creating the copy the first time", async () => {
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 7, pharmacy_id: null, min_age_years: 12, max_age_years: null }] })
+        .mockResolvedValueOnce({ rows: [] }) // no copy yet
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 300 }] }) // copy created from the global entry
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 300, medicine_name: 'Panadol Extra', global_medicine_id: 7 }] });
+
+      const res = await service.updateMedicine(7, edit as any, 5, 'PHARMACY_ADMIN');
+
+      const [copySql, copyParams] = mockDb.query.mock.calls[2];
+      expect(copySql).toContain('WHERE medicine_id = $2 AND pharmacy_id IS NULL');
+      expect(copyParams).toEqual([5, 7]);
+      const [updateSql, updateParams] = mockDb.query.mock.calls[3];
+      expect(updateSql).toMatch(/UPDATE public\.medicines SET medicine_name = \$1, description = \$2/);
+      // Prescription and age limits stay with the global medicine.
+      expect(updateSql).not.toMatch(/requires_prescription|min_age_years =/);
+      expect(updateParams).toEqual(['Panadol Extra', 'Our shelf name', 300]);
+      // Answered as the medicine the pharmacy edited, so its stock views stay attached.
+      expect(res.data).toMatchObject({ medicine_id: 7, own_copy_id: 300, safety_managed_globally: true });
+    });
+
+    it('never changes the global entry for a pharmacy', async () => {
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 7, pharmacy_id: null }] })
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 300 }] }) // existing copy
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 300, global_medicine_id: 7 }] });
+
+      await service.updateMedicine(7, { medicine_name: 'X' } as any, 5, 'PHARMACY');
+
+      const updates = mockDb.query.mock.calls.filter(([sql]: [string]) => sql.startsWith('UPDATE'));
+      expect(updates).toHaveLength(1);
+      expect(updates[0][1].at(-1)).toBe(300);
+    });
+
+    it("refuses another pharmacy's medicine", async () => {
+      mockDb.query.mockResolvedValueOnce({ rows: [{ medicine_id: 8, pharmacy_id: 9 }] });
+      await expect(service.updateMedicine(8, edit as any, 5, 'PHARMACY')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('lets a pharmacy fully edit its own medicine that is not linked to the global catalogue', async () => {
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 40, pharmacy_id: 5, min_age_years: null, max_age_years: null }] })
+        .mockResolvedValueOnce({ rows: [{ global_medicine_id: null }] })
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 40 }] });
+
+      await service.updateMedicine(40, { requires_prescription: true } as any, 5, 'PHARMACY');
+      const [sql, params] = mockDb.query.mock.calls[2];
+      expect(sql).toContain('requires_prescription = $1');
+      expect(params).toEqual([true, 40]);
+    });
+
+    it('marks a global medicine reviewed when an admin edits it', async () => {
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 7, pharmacy_id: null, min_age_years: null, max_age_years: null }] })
+        .mockResolvedValueOnce({ rows: [{ medicine_id: 7 }] });
+
+      await service.updateMedicine(7, { requires_prescription: false } as any, 1, 'ADMIN');
+      const [sql, params] = mockDb.query.mock.calls[1];
+      expect(sql).toContain('admin_reviewed = TRUE');
+      expect(params.at(-1)).toBe(7);
     });
   });
 

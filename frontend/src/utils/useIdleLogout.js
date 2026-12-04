@@ -49,6 +49,8 @@ export function useIdleLogout() {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       localStorage.removeItem(LAST_ACTIVITY_KEY);
+      // A family manager's saved session (while acting for a member) must not outlive the sign-out.
+      ['ownerToken', 'ownerUser', 'actingFor'].forEach((key) => localStorage.removeItem(key));
       navigate('/login', { replace: true, state: { reason: 'idle' } });
     };
 

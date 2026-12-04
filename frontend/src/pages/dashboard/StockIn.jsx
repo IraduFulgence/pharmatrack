@@ -51,6 +51,7 @@ const StockIn = () => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [registerNotice, setRegisterNotice] = useState(null);
   const [success, setSuccess] = useState(false);
 
   const getPharmacyId = () => {
@@ -121,6 +122,8 @@ const StockIn = () => {
       const createdMed = res.data.medicine || res.data; 
       
       setSelectedMedicine(createdMed);
+      // e.g. "Saved to your catalogue and added to the global catalogue."
+      setRegisterNotice(res.message || null);
       setIsNewMedicineMode(false);
       
     } catch (err) {
@@ -193,6 +196,11 @@ const StockIn = () => {
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 text-red-600 rounded-xl flex items-center gap-2">
           <AlertCircle size={20} /> {error}
+        </div>
+      )}
+      {registerNotice && selectedMedicine && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-sm" role="status">
+          {registerNotice} You can now add its first batch below.
         </div>
       )}
 
@@ -286,7 +294,7 @@ const StockIn = () => {
                   <h3 className="font-bold text-gray-900 dark:text-white flex items-center gap-2">
                     <Pill className="text-[#007a55]" size={20} /> Register New Medicine
                   </h3>
-                  <p className="text-xs text-gray-500 mt-1">Add this to the global catalogue.</p>
+                  <p className="text-xs text-gray-500 mt-1">Saved to your pharmacy's catalogue, then added to the global catalogue (or linked to the same medicine if it is already there).</p>
                 </div>
                 <button onClick={() => setIsNewMedicineMode(false)} className="text-sm text-gray-500 hover:text-red-500 hover:underline">Cancel</button>
               </div>
@@ -355,7 +363,7 @@ const StockIn = () => {
                     <p className="text-xs text-gray-500">{selectedMedicine.genericName}</p>
                   </div>
                 </div>
-                <button onClick={() => setSelectedMedicine(null)} className="text-sm text-red-500 hover:underline">Change Medicine</button>
+                <button onClick={() => { setSelectedMedicine(null); setRegisterNotice(null); }} className="text-sm text-red-500 hover:underline">Change Medicine</button>
               </div>
 
               <form onSubmit={handleStockIn} className="space-y-5">

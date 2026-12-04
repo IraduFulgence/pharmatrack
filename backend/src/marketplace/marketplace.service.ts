@@ -234,6 +234,9 @@ export class MarketplaceService {
           max_age_years,
           dosage_notes,
           (SELECT category_name FROM public.medicine_categories c WHERE c.category_id = medicines.category_id) AS category_name,
+          -- Added by a verified pharmacy and not yet reviewed by an admin: patients see a note.
+          admin_reviewed,
+          (SELECT sp.pharmacy_name FROM public.pharmacies sp WHERE sp.pharmacy_id = medicines.source_pharmacy_id) AS added_by_pharmacy,
           CASE WHEN medicine_image_path IS NOT NULL THEN '/medicines/' || medicine_id || '/image?v=' || LEFT(MD5(medicine_image_path), 8) END AS image_url,
           (
             SELECT MIN(COALESCE(ib.selling_price, ib.unit_price))
@@ -304,6 +307,9 @@ export class MarketplaceService {
           max_age_years,
           dosage_notes,
           (SELECT category_name FROM public.medicine_categories c WHERE c.category_id = medicines.category_id) AS category_name,
+          -- Added by a verified pharmacy and not yet reviewed by an admin: patients see a note.
+          admin_reviewed,
+          (SELECT sp.pharmacy_name FROM public.pharmacies sp WHERE sp.pharmacy_id = medicines.source_pharmacy_id) AS added_by_pharmacy,
           CASE WHEN medicine_image_path IS NOT NULL THEN '/medicines/' || medicine_id || '/image?v=' || LEFT(MD5(medicine_image_path), 8) END AS image_url
         FROM public.medicines
         WHERE medicine_id = $1
@@ -350,6 +356,9 @@ export class MarketplaceService {
           max_age_years,
           dosage_notes,
           (SELECT category_name FROM public.medicine_categories c WHERE c.category_id = medicines.category_id) AS category_name,
+          -- Added by a verified pharmacy and not yet reviewed by an admin: patients see a note.
+          admin_reviewed,
+          (SELECT sp.pharmacy_name FROM public.pharmacies sp WHERE sp.pharmacy_id = medicines.source_pharmacy_id) AS added_by_pharmacy,
           CASE WHEN medicine_image_path IS NOT NULL THEN '/medicines/' || medicine_id || '/image?v=' || LEFT(MD5(medicine_image_path), 8) END AS image_url
         FROM public.medicines
         WHERE medicine_id = $1
@@ -422,6 +431,7 @@ export class MarketplaceService {
       `
         SELECT
           pharmacy_id,
+          pharmacy_name,
           phone_number,
           location_address,
           latitude,
@@ -653,6 +663,7 @@ export class MarketplaceService {
           c.pharmacy_id,
           c.created_at,
           c.updated_at,
+          p.pharmacy_name,
           p.phone_number AS pharmacy_phone,
           p.location_address AS pharmacy_address
         FROM public.marketplace_carts c

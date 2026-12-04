@@ -105,9 +105,14 @@ export class InventoryController {
 
   @Post('medicines')
   @Roles('PHARMACY', 'PHARMACY_ADMIN', 'ADMIN', 'SYSTEM_ADMIN')
-  @ApiOperation({ summary: 'Register a new medicine in the central catalogue' })
-  async createMedicine(@Body() dto: CreateMedicineDto): Promise<ApiResponse> {
-    return this.inventoryService.createMedicine(dto);
+  @ApiOperation({
+    summary: "Register a medicine: pharmacies save it to their own catalogue, then it syncs to the global catalogue",
+  })
+  async createMedicine(@CurrentUser() user: JwtPayload, @Body() dto: CreateMedicineDto): Promise<ApiResponse> {
+    // Admins add straight to the global catalogue; a pharmacy always to its own first.
+    const isAdmin = user.role === 'ADMIN' || user.role === 'SYSTEM_ADMIN';
+    const pharmacyId = isAdmin ? undefined : await this.inventoryService.resolvePharmacyId(user);
+    return this.inventoryService.createMedicine(dto, pharmacyId);
   }
 
   @Patch('medicines/:id')

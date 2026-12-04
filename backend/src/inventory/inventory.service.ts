@@ -24,6 +24,7 @@ import {
 import { InventoryExporter, type InventoryExportItem } from './utils/inventory-exporter.js';
 import type { CreatePackagingDto } from './dto/create-packaging.dto.js';
 import type { ActorRef } from '../common/interfaces/actor-ref.interface.js';
+import { OWN_COPY_COLUMNS, OWN_COPY_JOIN } from '../common/utils/own-copy-sql.js';
 
 @Injectable()
 export class InventoryService {
@@ -248,8 +249,10 @@ export class InventoryService {
     const params: any[] = [];
     let paramIdx = 1;
 
+    // This pharmacy's copy of each global medicine (if any) is shown over the global details.
+    const pharmacyParam = query.pharmacyId ? `$${paramIdx}` : 'NULL';
     if (query.pharmacyId) {
-      conditions.push(`(pharmacy_id IS NULL OR pharmacy_id = $${paramIdx})`);
+      conditions.push(`(m.pharmacy_id IS NULL OR (m.pharmacy_id = $${paramIdx} AND m.global_medicine_id IS NULL))`);
       params.push(query.pharmacyId);
       paramIdx++;
     }
@@ -257,22 +260,23 @@ export class InventoryService {
     if (query.search?.trim()) {
       const term = `%${query.search.trim()}%`;
       conditions.push(
-        `(medicine_name ILIKE $${paramIdx} OR generic_name ILIKE $${paramIdx} OR brand_name ILIKE $${paramIdx} OR strength ILIKE $${paramIdx}
-          OR EXISTS (SELECT 1 FROM unnest(indications) AS tag WHERE tag ILIKE $${paramIdx})
-          OR EXISTS (SELECT 1 FROM public.medicine_categories mc WHERE mc.category_id = medicines.category_id AND mc.category_name ILIKE $${paramIdx}))`,
+        `(COALESCE(oc.medicine_name, m.medicine_name) ILIKE $${paramIdx} OR COALESCE(oc.generic_name, m.generic_name) ILIKE $${paramIdx}
+          OR COALESCE(oc.brand_name, m.brand_name) ILIKE $${paramIdx} OR COALESCE(oc.strength, m.strength) ILIKE $${paramIdx}
+          OR EXISTS (SELECT 1 FROM unnest(m.indications) AS tag WHERE tag ILIKE $${paramIdx})
+          OR EXISTS (SELECT 1 FROM public.medicine_categories mc WHERE mc.category_id = m.category_id AND mc.category_name ILIKE $${paramIdx}))`,
       );
       params.push(term);
       paramIdx++;
     }
 
     if (query.dosageForm?.trim()) {
-      conditions.push(`dosage_form ILIKE $${paramIdx}`);
+      conditions.push(`COALESCE(oc.dosage_form, m.dosage_form) ILIKE $${paramIdx}`);
       params.push(`%${query.dosageForm.trim()}%`);
       paramIdx++;
     }
 
     if (query.requiresPrescription !== undefined) {
-      conditions.push(`requires_prescription = $${paramIdx}`);
+      conditions.push(`m.requires_prescription = $${paramIdx}`);
       params.push(query.requiresPrescription);
       paramIdx++;
     }
@@ -280,19 +284,20 @@ export class InventoryService {
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const countRes = await this.db.query(
-      `SELECT COUNT(*) FROM public.medicines ${whereClause}`,
+      `SELECT COUNT(*) FROM public.medicines m ${OWN_COPY_JOIN(pharmacyParam)} ${whereClause}`,
       params,
     );
     const total = Number(countRes.rows[0].count);
 
     const listRes = await this.db.query(
-      `SELECT medicine_id, pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
-              category_id, indications, min_age_years, max_age_years, dosage_notes,
-              (SELECT category_name FROM public.medicine_categories mc WHERE mc.category_id = medicines.category_id) AS category_name,
-              created_at
-       FROM public.medicines
+      `SELECT m.medicine_id, m.pharmacy_id, ${OWN_COPY_COLUMNS}, m.requires_prescription,
+              m.category_id, m.indications, m.min_age_years, m.max_age_years, m.dosage_notes,
+              (SELECT category_name FROM public.medicine_categories mc WHERE mc.category_id = m.category_id) AS category_name,
+              m.created_at
+       FROM public.medicines m
+       ${OWN_COPY_JOIN(pharmacyParam)}
        ${whereClause}
-       ORDER BY medicine_name ASC
+       ORDER BY COALESCE(oc.medicine_name, m.medicine_name) ASC
        LIMIT $${paramIdx} OFFSET $${paramIdx + 1}`,
       [...params, limit, offset],
     );
@@ -377,45 +382,96 @@ export class InventoryService {
          requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, created_at`;
 
     if (pharmacyId) {
-      // Check if this pharmacy already registered this exact medicine
-      const existing = await this.db.query(
-        `SELECT medicine_id FROM public.medicines
-         WHERE pharmacy_id = $1
-           AND LOWER(medicine_name) = LOWER($2)
-           AND LOWER(COALESCE(strength, '')) = LOWER(COALESCE($3, ''))
-           AND LOWER(COALESCE(dosage_form, '')) = LOWER(COALESCE($4, ''))
-           AND LOWER(COALESCE(brand_name, '')) = LOWER(COALESCE($5, ''))
-         LIMIT 1`,
-        [pharmacyId, cleanName, cleanStrength || '', cleanDosage || '', cleanBrand || ''],
-      );
-      if (existing.rows.length > 0) {
-        throw new BadRequestException('A medicine with these details is already registered for this pharmacy.');
-      }
+      // A pharmacy's new medicine: saved to its own catalogue first, then synced to the global
+      // catalogue (or linked to the identical global medicine if there is one). Stock goes on the
+      // global medicine, so every pharmacy's offers and patients' prescriptions meet in one place.
+      const fields = [
+        cleanName, cleanGeneric, cleanBrand, cleanStrength, cleanDosage, cleanDesc,
+        Boolean(requiresPrescription), ...clsValues,
+      ];
+      const sameMedicine = (scope: string) => `
+        ${scope}
+        AND LOWER(medicine_name) = LOWER($A)
+        AND LOWER(COALESCE(strength, '')) = LOWER(COALESCE($B, ''))
+        AND LOWER(COALESCE(dosage_form, '')) = LOWER(COALESCE($C, ''))
+        AND LOWER(COALESCE(brand_name, '')) = LOWER(COALESCE($D, ''))`;
+      const keyParams = [cleanName, cleanStrength || '', cleanDosage || '', cleanBrand || ''];
+      const numbered = (sql: string, first: number) =>
+        sql.replace('$A', `$${first}`).replace('$B', `$${first + 1}`).replace('$C', `$${first + 2}`).replace('$D', `$${first + 3}`);
 
-      const res = await this.db.query(
-        `INSERT INTO public.medicines
-          (pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
-           category_id, indications, min_age_years, max_age_years, dosage_notes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-         ${RETURNING_MEDICINE}`,
-        [
-          pharmacyId,
-          cleanName,
-          cleanGeneric,
-          cleanBrand,
-          cleanStrength,
-          cleanDosage,
-          cleanDesc,
-          Boolean(requiresPrescription),
-          ...clsValues,
-        ],
-      );
+      return this.db.transaction(async (client) => {
+        const existing = await client.query(
+          `SELECT medicine_id FROM public.medicines WHERE ${numbered(sameMedicine('pharmacy_id = $1'), 2)} LIMIT 1`,
+          [pharmacyId, ...keyParams],
+        );
+        if (existing.rows.length > 0) {
+          throw new BadRequestException('A medicine with these details is already in your catalogue.');
+        }
 
-      return {
-        success: true,
-        message: 'Medicine registered in pharmacy catalogue successfully.',
-        data: res.rows[0],
-      };
+        // The global medicine: the identical one if it exists, otherwise a new one added through this pharmacy.
+        const findGlobal = () =>
+          client.query(
+            `SELECT medicine_id FROM public.medicines WHERE ${numbered(sameMedicine('pharmacy_id IS NULL'), 1)} LIMIT 1`,
+            keyParams,
+          );
+        let globalRow = (await findGlobal()).rows[0];
+        let linkedToExisting = Boolean(globalRow);
+        if (!globalRow) {
+          globalRow = (
+            await client.query(
+              `INSERT INTO public.medicines
+                (pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
+                 category_id, indications, min_age_years, max_age_years, dosage_notes, source_pharmacy_id, admin_reviewed)
+               VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE)
+               ON CONFLICT DO NOTHING
+               RETURNING medicine_id`,
+              [...fields, pharmacyId],
+            )
+          ).rows[0];
+          if (!globalRow) {
+            // Another pharmacy added the same medicine a moment ago: link to theirs.
+            globalRow = (await findGlobal()).rows[0];
+            linkedToExisting = true;
+          }
+          if (!globalRow) throw new ConflictException('Could not add this medicine. Please try again.');
+        }
+        const globalId = Number(globalRow.medicine_id);
+
+        // The pharmacy's own copy, which it can edit.
+        const own = await client.query(
+          `INSERT INTO public.medicines
+            (pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
+             category_id, indications, min_age_years, max_age_years, dosage_notes, global_medicine_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           ON CONFLICT DO NOTHING
+           RETURNING medicine_id`,
+          [pharmacyId, ...fields, globalId],
+        );
+        if (own.rows.length === 0) {
+          // Already have a copy linked to that global medicine (registered under other details).
+          throw new BadRequestException('This medicine is already in your catalogue.');
+        }
+
+        const global = await client.query(
+          `SELECT medicine_id, pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description,
+                  requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, created_at
+           FROM public.medicines WHERE medicine_id = $1`,
+          [globalId],
+        );
+
+        return {
+          success: true,
+          message: linkedToExisting
+            ? 'Saved to your catalogue. It matches a medicine already in the global catalogue, so they are linked.'
+            : 'Saved to your catalogue and added to the global catalogue.',
+          // The global medicine: stock in against this one.
+          data: {
+            ...global.rows[0],
+            pharmacy_copy_id: Number(own.rows[0].medicine_id),
+            sync: linkedToExisting ? 'LINKED' : 'CREATED',
+          },
+        };
+      });
     }
 
     // Global catalogue registration (pharmacy_id is null, for admin)
@@ -477,11 +533,23 @@ export class InventoryService {
 
     const med = check.rows[0];
     const isAdmin = userRole === 'ADMIN' || userRole === 'SYSTEM_ADMIN';
-    if (!isAdmin && pharmacyId && med.pharmacy_id !== null && Number(med.pharmacy_id) !== Number(pharmacyId)) {
-      throw new ForbiddenException('You can only update medicines registered by your own pharmacy.');
-    }
-    if (!isAdmin && med.pharmacy_id === null) {
-      throw new ForbiddenException('Global catalogue medicines can only be updated by administrators.');
+
+    // Pharmacies edit their own catalogue copy, never the global entry other pharmacies and
+    // patients see. Editing a global medicine creates the pharmacy's copy first.
+    let targetId = medicineId;
+    let descriptiveOnly = false;
+    if (!isAdmin) {
+      if (!pharmacyId) throw new ForbiddenException('Only pharmacy staff or administrators can edit medicines.');
+      if (med.pharmacy_id !== null && Number(med.pharmacy_id) !== Number(pharmacyId)) {
+        throw new ForbiddenException('You can only update medicines in your own catalogue.');
+      }
+      if (med.pharmacy_id === null) {
+        targetId = await this.ensurePharmacyCopy(Number(pharmacyId), medicineId);
+        descriptiveOnly = true;
+      } else {
+        const link = await this.db.query('SELECT global_medicine_id FROM public.medicines WHERE medicine_id = $1', [medicineId]);
+        descriptiveOnly = link.rows[0]?.global_medicine_id != null;
+      }
     }
 
     const updates: string[] = [];
@@ -512,6 +580,14 @@ export class InventoryService {
       updates.push(`description = $${paramIdx++}`);
       params.push(dto.description.trim() || null);
     }
+    // Safety details (prescription, category, what it treats, age limits, dosage notes) of a medicine
+    // linked to the global catalogue come from the global entry, which admins manage. The POS and
+    // patients rely on them, so a pharmacy copy doesn't override them.
+    if (descriptiveOnly) {
+      if (updates.length === 0) throw new BadRequestException('No fields provided to update.');
+      return this.saveDescriptiveCopy(targetId, medicineId, updates, params, paramIdx);
+    }
+
     if (dto.requires_prescription !== undefined) {
       updates.push(`requires_prescription = $${paramIdx++}`);
       params.push(Boolean(dto.requires_prescription));
@@ -546,9 +622,11 @@ export class InventoryService {
     }
 
     updates.push('updated_at = CURRENT_TIMESTAMP');
-    params.push(medicineId);
+    // An admin editing a global medicine has reviewed it (it may have come from a pharmacy).
+    if (isAdmin && med.pharmacy_id === null) updates.push('admin_reviewed = TRUE');
+    params.push(targetId);
 
-    const res = await this.db.query(
+    const res = await this.runMedicineUpdate(
       `UPDATE public.medicines SET ${updates.join(', ')} WHERE medicine_id = $${paramIdx} RETURNING *`,
       params,
     );
@@ -557,6 +635,84 @@ export class InventoryService {
       success: true,
       message: 'Medicine updated successfully.',
       data: res.rows[0],
+    };
+  }
+
+  /** Runs a medicine UPDATE, explaining a clash with another medicine's name. */
+  private async runMedicineUpdate(sql: string, params: unknown[]) {
+    try {
+      return await this.db.query(sql, params);
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        throw new ConflictException('Another medicine in the catalogue already has this name, strength, form and brand.');
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * The pharmacy's own copy of a global medicine, created from the global entry the first time
+   * the pharmacy edits it. Returns the copy's medicine_id.
+   */
+  private async ensurePharmacyCopy(pharmacyId: number, globalId: number): Promise<number> {
+    const findCopy = () =>
+      this.db.query(
+        'SELECT medicine_id FROM public.medicines WHERE pharmacy_id = $1 AND global_medicine_id = $2 LIMIT 1',
+        [pharmacyId, globalId],
+      );
+    const existing = await findCopy();
+    if (existing.rows.length > 0) return Number(existing.rows[0].medicine_id);
+
+    const created = await this.db.query(
+      `INSERT INTO public.medicines
+        (pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
+         category_id, indications, min_age_years, max_age_years, dosage_notes, global_medicine_id)
+       SELECT $1, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
+              category_id, indications, min_age_years, max_age_years, dosage_notes, medicine_id
+       FROM public.medicines
+       WHERE medicine_id = $2 AND pharmacy_id IS NULL
+       ON CONFLICT DO NOTHING
+       RETURNING medicine_id`,
+      [pharmacyId, globalId],
+    );
+    if (created.rows.length > 0) return Number(created.rows[0].medicine_id);
+
+    // Created by a parallel request, or the pharmacy already has an unlinked medicine with these details.
+    const again = await findCopy();
+    if (again.rows.length > 0) return Number(again.rows[0].medicine_id);
+    throw new ConflictException(
+      'Your catalogue already has a separate medicine with these details. Edit that one instead.',
+    );
+  }
+
+  /**
+   * Saves name, brand, strength, form or description to the pharmacy's copy. Answers with the
+   * medicine the pharmacy edited (its ID stays the one its stock is on), showing the copy's details.
+   */
+  private async saveDescriptiveCopy(
+    copyId: number,
+    requestedId: number,
+    updates: string[],
+    params: unknown[],
+    paramIdx: number,
+  ): Promise<ApiResponse> {
+    const res = await this.runMedicineUpdate(
+      `UPDATE public.medicines SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
+       WHERE medicine_id = $${paramIdx}
+       RETURNING medicine_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, global_medicine_id`,
+      [...params, copyId],
+    );
+    const copy = res.rows[0];
+    return {
+      success: true,
+      message:
+        'Saved to your catalogue. Prescription, age limits, category, what it treats and dosage notes come from the global catalogue, which PharmaTrack admins manage.',
+      data: {
+        ...copy,
+        medicine_id: requestedId,
+        own_copy_id: Number(copy.medicine_id),
+        safety_managed_globally: true,
+      },
     };
   }
 
@@ -575,7 +731,8 @@ export class InventoryService {
     if (query.search?.trim()) {
       const term = `%${query.search.trim()}%`;
       conditions.push(
-        `(m.medicine_name ILIKE $${paramIdx} OR m.generic_name ILIKE $${paramIdx} OR m.brand_name ILIKE $${paramIdx} OR m.strength ILIKE $${paramIdx}
+        `(COALESCE(oc.medicine_name, m.medicine_name) ILIKE $${paramIdx} OR COALESCE(oc.generic_name, m.generic_name) ILIKE $${paramIdx}
+          OR COALESCE(oc.brand_name, m.brand_name) ILIKE $${paramIdx} OR COALESCE(oc.strength, m.strength) ILIKE $${paramIdx}
           OR EXISTS (SELECT 1 FROM unnest(m.indications) AS tag WHERE tag ILIKE $${paramIdx})
           OR EXISTS (SELECT 1 FROM public.medicine_categories mc WHERE mc.category_id = m.category_id AND mc.category_name ILIKE $${paramIdx}))`,
       );
@@ -584,7 +741,7 @@ export class InventoryService {
     }
 
     if (query.dosageForm?.trim()) {
-      conditions.push(`m.dosage_form ILIKE $${paramIdx}`);
+      conditions.push(`COALESCE(oc.dosage_form, m.dosage_form) ILIKE $${paramIdx}`);
       params.push(`%${query.dosageForm.trim()}%`);
       paramIdx++;
     }
@@ -608,7 +765,7 @@ export class InventoryService {
     }
 
     // Determine sorting
-    let orderBy = 'm.medicine_name ASC';
+    let orderBy = 'COALESCE(oc.medicine_name, m.medicine_name) ASC';
     if (query.sortBy === 'quantity') {
       orderBy = `total_quantity ${query.sortOrder || 'DESC'}`;
     } else if (query.sortBy === 'expiry') {
@@ -620,8 +777,9 @@ export class InventoryService {
         SELECT m.medicine_id
         FROM public.inventory_batches ib
         JOIN public.medicines m ON m.medicine_id = ib.medicine_id
+        ${OWN_COPY_JOIN('$1')}
         ${whereClause}
-        GROUP BY m.medicine_id
+        GROUP BY m.medicine_id, oc.medicine_id
         ${havingClause}
       ) AS aggregated
     `;
@@ -631,13 +789,8 @@ export class InventoryService {
     const dataQuery = `
       SELECT 
         m.medicine_id,
-        m.medicine_name,
-        m.generic_name,
-        m.brand_name,
-        m.strength,
-        m.dosage_form,
+        ${OWN_COPY_COLUMNS},
         m.requires_prescription,
-        m.description,
         m.category_id,
         (SELECT category_name FROM public.medicine_categories mc WHERE mc.category_id = m.category_id) AS category_name,
         m.indications,
@@ -657,8 +810,9 @@ export class InventoryService {
         END AS stock_status
       FROM public.inventory_batches ib
       JOIN public.medicines m ON m.medicine_id = ib.medicine_id
+        ${OWN_COPY_JOIN('$1')}
       ${whereClause}
-      GROUP BY m.medicine_id
+      GROUP BY m.medicine_id, oc.medicine_id
       ${havingClause}
       ORDER BY ${orderBy}
       LIMIT $${paramIdx} OFFSET $${paramIdx + 1}
@@ -686,8 +840,9 @@ export class InventoryService {
    */
   async getMedicineDetails(pharmacyId: number, medicineId: number): Promise<ApiResponse> {
     const medRes = await this.db.query(
-      `SELECT m.*, mc.category_name
+      `SELECT m.*, ${OWN_COPY_COLUMNS}, mc.category_name
        FROM public.medicines m
+       ${OWN_COPY_JOIN('$2')}
        LEFT JOIN public.medicine_categories mc ON mc.category_id = m.category_id
        WHERE m.medicine_id = $1 AND (m.pharmacy_id IS NULL OR m.pharmacy_id = $2)`,
       [medicineId, pharmacyId],
