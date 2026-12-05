@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
@@ -12,14 +11,9 @@ import { PatientsModule } from './patients/patients.module.js';
 import { PharmacyMessagingModule } from './pharmacy-messaging/pharmacy-messaging.module.js';
 import { MarketplaceModule } from './marketplace/marketplace.module.js';
 import { PharmacyMarketplaceModule } from './pharmacy-marketplace/pharmacy-marketplace.module.js';
-<<<<<<< HEAD
-=======
 import { StaffModule } from './staff/staff.module.js';
 import { InsuranceModule } from './insurance/insurance.module.js';
 import { ProfileModule } from './profile/profile.module.js';
-
-
->>>>>>> a94ddaf86f4731b53b8a7bae56500e4ea407144b
 
 @Module({
   imports: [
@@ -33,13 +27,9 @@ import { ProfileModule } from './profile/profile.module.js';
     PharmacyMessagingModule,
     MarketplaceModule,
     PharmacyMarketplaceModule,
-<<<<<<< HEAD
-=======
-  ],
     ProfileModule,
     StaffModule,
     InsuranceModule,
->>>>>>> a94ddaf86f4731b53b8a7bae56500e4ea407144b
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -19,6 +19,31 @@ export class MarketplaceService {
     private readonly patientsService: PatientsService,
   ) {}
 
+  private validateMarketplaceLocation(
+    latitude?: string,
+    longitude?: string,
+    radiusInput?: string,
+  ): { latitude: number | null; longitude: number | null; radiusKm: number } {
+    const hasLatitude = latitude !== undefined && latitude !== '';
+    const hasLongitude = longitude !== undefined && longitude !== '';
+    if (hasLatitude !== hasLongitude) {
+      throw new BadRequestException('Latitude and longitude must be provided together.');
+    }
+    const radiusKm = radiusInput === undefined || radiusInput === '' ? 5 : Number(radiusInput);
+    if (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 100) {
+      throw new BadRequestException('Radius must be greater than 0 and no more than 100 km.');
+    }
+    if (!hasLatitude && !hasLongitude) {
+      return { latitude: null, longitude: null, radiusKm };
+    }
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      throw new BadRequestException('Valid latitude and longitude are required.');
+    }
+    return { latitude: lat, longitude: lng, radiusKm };
+  }
+
   private validatePositiveInteger(value: unknown, field: string): number {
     const parsed = Number(value);
 
@@ -95,90 +120,72 @@ export class MarketplaceService {
     search?: string,
     limitInput?: string,
     offsetInput?: string,
+    latitude?: string,
+    longitude?: string,
+    radiusInput?: string,
   ) {
     const limit = limitInput === undefined ? 20 : Number(limitInput);
     const offset = offsetInput === undefined ? 0 : Number(offsetInput);
-
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      throw new BadRequestException(
-        'Limit must be an integer between 1 and 100.',
-      );
+      throw new BadRequestException('Limit must be an integer between 1 and 100.');
     }
-
     if (!Number.isInteger(offset) || offset < 0) {
-      throw new BadRequestException(
-        'Offset must be a non-negative integer.',
-      );
+      throw new BadRequestException('Offset must be a non-negative integer.');
     }
-
     const searchTerm = search?.trim();
-
     if (searchTerm !== undefined && searchTerm.length > 150) {
-      throw new BadRequestException(
-        'Search term cannot exceed 150 characters.',
-      );
+      throw new BadRequestException('Search term cannot exceed 150 characters.');
     }
-
-    const conditions: string[] = [];
+    const location = this.validateMarketplaceLocation(latitude, longitude, radiusInput);
+    const conditions: string[] = [
+      `EXISTS (
+        SELECT 1
+        FROM public.inventory_batches ib
+        INNER JOIN public.pharmacies p ON p.pharmacy_id = ib.pharmacy_id
+        WHERE ib.medicine_id = m.medicine_id
+          AND ib.quantity > 0
+          AND ib.status = 'ACTIVE'
+          AND (ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)
+          AND p.is_active = TRUE
+          AND p.verification_status = 'APPROVED'
+          ${location.latitude !== null ? `AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+          AND 6371 * ACOS(LEAST(1, GREATEST(-1,
+            COS(RADIANS($${searchTerm ? 2 : 1})) * COS(RADIANS(p.latitude)) *
+            COS(RADIANS(p.longitude) - RADIANS($${searchTerm ? 3 : 2})) +
+            SIN(RADIANS($${searchTerm ? 2 : 1})) * SIN(RADIANS(p.latitude))
+          ))) <= $${searchTerm ? 4 : 3}` : ''}
+      )`,
+    ];
     const params: unknown[] = [];
-
     if (searchTerm) {
       params.push(`%${searchTerm}%`);
-      conditions.push(`
-        (
-          medicine_name ILIKE $${params.length}
-          OR generic_name ILIKE $${params.length}
-          OR brand_name ILIKE $${params.length}
-        )
-      `);
+      conditions.push(`(m.medicine_name ILIKE $1 OR COALESCE(m.generic_name, '') ILIKE $1 OR COALESCE(m.brand_name, '') ILIKE $1)`);
     }
-
-    const whereClause = conditions.length
-      ? `WHERE ${conditions.join(' AND ')}`
-      : '';
-
+    if (location.latitude !== null && location.longitude !== null) {
+      params.push(location.latitude, location.longitude, location.radiusKm);
+    }
+    const whereClause = `WHERE ${conditions.join(' AND ')}`;
     const countResult = await this.databaseService.query(
-      `
-        SELECT COUNT(*)::INTEGER AS total
-        FROM public.medicines
-        ${whereClause}
-      `,
+      `SELECT COUNT(*)::INTEGER AS total FROM public.medicines m ${whereClause}`,
       params,
     );
-
     const total = Number(countResult.rows[0]?.total ?? 0);
     const dataParams = [...params, limit, offset];
-
     const medicinesResult = await this.databaseService.query(
-      `
-        SELECT
-          medicine_id,
-          medicine_name,
-          generic_name,
-          brand_name,
-          strength,
-          dosage_form,
-          description,
-          requires_prescription
-        FROM public.medicines
-        ${whereClause}
-        ORDER BY medicine_name ASC, medicine_id ASC
-        LIMIT $${dataParams.length - 1}
-        OFFSET $${dataParams.length}
-      `,
+      `SELECT m.medicine_id, m.medicine_name, m.generic_name, m.brand_name,
+              m.strength, m.dosage_form, m.description, m.requires_prescription
+       FROM public.medicines m
+       ${whereClause}
+       ORDER BY m.medicine_name ASC, m.medicine_id ASC
+       LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
       dataParams,
     );
-
     return {
       success: true,
       message: 'Medicine catalogue retrieved successfully.',
       data: medicinesResult.rows,
-      pagination: {
-        total,
-        limit,
-        offset,
-        hasMore: offset + medicinesResult.rows.length < total,
-      },
+      ...(location.latitude !== null ? { searchLocation: { latitude: location.latitude, longitude: location.longitude, radiusKm: location.radiusKm } } : {}),
+      pagination: { total, limit, offset, hasMore: offset + medicinesResult.rows.length < total },
     };
   }
 
@@ -222,63 +229,60 @@ export class MarketplaceService {
   /**
    * Compare pharmacies offering a particular medicine.
    */
-  async getMedicinePharmacies(medicineId: number) {
+  async getMedicinePharmacies(
+    medicineId: number,
+    latitude?: string,
+    longitude?: string,
+    radiusInput?: string,
+  ) {
     if (!Number.isSafeInteger(medicineId) || medicineId <= 0) {
       throw new BadRequestException('Invalid medicine ID.');
     }
-
+    const location = this.validateMarketplaceLocation(latitude, longitude, radiusInput);
     const medicineResult = await this.databaseService.query(
-      `
-        SELECT
-          medicine_id,
-          medicine_name,
-          generic_name,
-          brand_name,
-          strength,
-          dosage_form,
-          requires_prescription
-        FROM public.medicines
-        WHERE medicine_id = $1
-        LIMIT 1
-      `,
+      `SELECT medicine_id, medicine_name, generic_name, brand_name, strength,
+              dosage_form, requires_prescription
+       FROM public.medicines WHERE medicine_id = $1 LIMIT 1`,
       [medicineId],
     );
-
     if (medicineResult.rows.length === 0) {
       throw new NotFoundException('Medicine not found.');
     }
-
+    const params: unknown[] = [medicineId];
+    let distanceSelect = 'NULL::NUMERIC AS distance_km';
+    let distanceFilter = '';
+    if (location.latitude !== null && location.longitude !== null) {
+      params.push(location.latitude, location.longitude, location.radiusKm);
+      distanceSelect = `6371 * ACOS(LEAST(1, GREATEST(-1,
+        COS(RADIANS($2)) * COS(RADIANS(p.latitude)) *
+        COS(RADIANS(p.longitude) - RADIANS($3)) +
+        SIN(RADIANS($2)) * SIN(RADIANS(p.latitude))
+      ))) AS distance_km`;
+      distanceFilter = `AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+        AND 6371 * ACOS(LEAST(1, GREATEST(-1,
+          COS(RADIANS($2)) * COS(RADIANS(p.latitude)) *
+          COS(RADIANS(p.longitude) - RADIANS($3)) +
+          SIN(RADIANS($2)) * SIN(RADIANS(p.latitude))
+        ))) <= $4`;
+    }
     const pharmacyResult = await this.databaseService.query(
-      `
-        SELECT
-          p.pharmacy_id,
-          p.phone_number,
-          p.location_address,
-          p.latitude,
-          p.longitude,
-          SUM(ib.quantity)::INTEGER AS available_quantity,
-          MIN(COALESCE(ib.selling_price, ib.unit_price)) AS lowest_price,
-          MAX(COALESCE(ib.selling_price, ib.unit_price)) AS highest_price
-        FROM public.inventory_batches ib
-        INNER JOIN public.pharmacies p
-          ON p.pharmacy_id = ib.pharmacy_id
-        WHERE ib.medicine_id = $1
-          AND ib.quantity > 0
-          AND ib.status = 'ACTIVE'
-          AND (ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)
-          AND p.is_active = TRUE
-          AND p.verification_status = 'APPROVED'
-        GROUP BY
-          p.pharmacy_id,
-          p.phone_number,
-          p.location_address,
-          p.latitude,
-          p.longitude
-        ORDER BY lowest_price ASC NULLS LAST, p.pharmacy_id ASC
-      `,
-      [medicineId],
+      `SELECT p.pharmacy_id, p.pharmacy_name, p.phone_number,
+              p.location_address, p.latitude, p.longitude,
+              SUM(ib.quantity)::INTEGER AS available_quantity,
+              MIN(COALESCE(ib.selling_price, ib.unit_price)) AS lowest_price,
+              MAX(COALESCE(ib.selling_price, ib.unit_price)) AS highest_price,
+              ${distanceSelect}
+       FROM public.inventory_batches ib
+       INNER JOIN public.pharmacies p ON p.pharmacy_id = ib.pharmacy_id
+       WHERE ib.medicine_id = $1 AND ib.quantity > 0 AND ib.status = 'ACTIVE'
+         AND (ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)
+         AND p.is_active = TRUE AND p.verification_status = 'APPROVED'
+         ${distanceFilter}
+       GROUP BY p.pharmacy_id, p.pharmacy_name, p.phone_number,
+                p.location_address, p.latitude, p.longitude
+       ORDER BY ${location.latitude !== null ? 'distance_km ASC NULLS LAST,' : ''} lowest_price ASC NULLS LAST, p.pharmacy_id ASC`,
+      params,
     );
-
     return {
       success: true,
       message: 'Pharmacy comparison retrieved successfully.',
@@ -286,6 +290,7 @@ export class MarketplaceService {
         medicine: medicineResult.rows[0],
         pharmacies: pharmacyResult.rows,
         pharmacy_count: pharmacyResult.rows.length,
+        ...(location.latitude !== null ? { searchLocation: { latitude: location.latitude, longitude: location.longitude, radiusKm: location.radiusKm } } : {}),
       },
     };
   }
@@ -368,22 +373,29 @@ export class MarketplaceService {
   /**
    * Search medicines and retrieve pharmacies reporting available stock.
    */
-  async searchMedicines(name: string) {
-    return this.patientsService.searchMedicines(name);
+  async searchMedicines(
+    name: string,
+    latitude?: string,
+    longitude?: string,
+    radius?: string,
+  ) {
+    return this.patientsService.searchMedicines(name, latitude, longitude, radius);
   }
 
   /**
-   * Find nearby approved pharmacies.
+   * Find nearby approved pharmacies with currently available stock.
    */
   async getNearbyPharmacies(
     latitude: string,
     longitude: string,
     medicineId?: string,
+    radius?: string,
   ) {
     return this.patientsService.getNearbyPharmacies(
       latitude,
       longitude,
       medicineId,
+      radius,
     );
   }
 
