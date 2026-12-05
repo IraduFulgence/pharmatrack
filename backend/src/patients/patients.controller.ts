@@ -16,6 +16,7 @@ import {
   ApiOperation,
   ApiBearerAuth,
   ApiResponse as SwaggerResponse,
+  ApiQuery,
 } from '@nestjs/swagger';
 
 import { PatientsService } from './patients.service.js';
@@ -45,30 +46,84 @@ export class PatientsController {
   // ─────────────────────────────────────────
 
   @Get('medicines/search')
-  @ApiOperation({ summary: 'Search for medicines' })
+  @ApiOperation({
+    summary: 'Search medicines and find nearby pharmacies with available stock',
+  })
+  @ApiQuery({
+    name: 'name',
+    required: true,
+    description: 'Medicine name to search for',
+  })
+  @ApiQuery({
+    name: 'latitude',
+    required: false,
+    description: 'Patient latitude',
+  })
+  @ApiQuery({
+    name: 'longitude',
+    required: false,
+    description: 'Patient longitude',
+  })
+  @ApiQuery({
+    name: 'radius',
+    required: false,
+    description: 'Search radius in kilometres. Defaults to 5 km.',
+  })
   @SwaggerResponse({
     status: 200,
-    description: 'Medicines retrieved successfully',
+    description: 'Medicines and pharmacy availability retrieved successfully',
   })
   async searchMedicines(
     @Query() dto: SearchMedicineDto,
+    @Query('latitude') latitude?: string,
+    @Query('longitude') longitude?: string,
+    @Query('radius') radius?: string,
   ) {
-    return this.patientsService.searchMedicines(dto.name);
+    return this.patientsService.searchMedicines(
+      dto.name,
+      latitude,
+      longitude,
+      radius,
+    );
   }
 
   @Get('pharmacies/nearby')
-  @ApiOperation({ summary: 'Find nearby pharmacies' })
+  @ApiOperation({
+    summary: 'Find nearby approved pharmacies',
+  })
+  @ApiQuery({
+    name: 'latitude',
+    required: true,
+    description: 'Patient latitude',
+  })
+  @ApiQuery({
+    name: 'longitude',
+    required: true,
+    description: 'Patient longitude',
+  })
+  @ApiQuery({
+    name: 'medicineId',
+    required: false,
+    description: 'Filter pharmacies by medicine availability',
+  })
+  @ApiQuery({
+    name: 'radius',
+    required: false,
+    description: 'Search radius in kilometres. Defaults to 5 km.',
+  })
   @SwaggerResponse({
     status: 200,
     description: 'Nearby pharmacies retrieved successfully',
   })
   async getNearbyPharmacies(
     @Query() dto: NearbyPharmaciesDto,
+    @Query('radius') radius?: string,
   ) {
     return this.patientsService.getNearbyPharmacies(
       String(dto.latitude),
       String(dto.longitude),
       dto.medicineId,
+      radius,
     );
   }
 
