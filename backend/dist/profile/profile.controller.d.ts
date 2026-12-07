@@ -1,6 +1,6 @@
 import { ProfileService } from './profile.service.js';
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
-import type { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
 export declare class ProfileController {
     private readonly profileService;

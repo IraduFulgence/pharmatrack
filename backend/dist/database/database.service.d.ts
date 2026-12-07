@@ -10,5 +10,6 @@ export declare class DatabaseService implements OnModuleInit, OnModuleDestroy {
     query<T extends pg.QueryResultRow = any>(text: string, params?: any[]): Promise<QueryResult<T>>;
     getClient(): Promise<PoolClient>;
     transaction<T>(callback: (client: PoolClient) => Promise<T>): Promise<T>;
+    private runMigrationsIfChanged;
     private runMigrations;
 }

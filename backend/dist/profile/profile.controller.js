@@ -15,6 +15,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse as SwaggerResponse } 
 import { ProfileService } from './profile.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 let ProfileController = class ProfileController {
     profileService;
@@ -46,7 +47,7 @@ __decorate([
     __param(0, CurrentUser()),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Function]),
+    __metadata("design:paramtypes", [Object, UpdateProfileDto]),
     __metadata("design:returntype", Promise)
 ], ProfileController.prototype, "updateOwnProfile", null);
 ProfileController = __decorate([

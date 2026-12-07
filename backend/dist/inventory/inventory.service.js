@@ -184,613 +184,1462 @@ let InventoryService = InventoryService_1 = class InventoryService {
        FROM public.medicines
        ${whereClause}
        ORDER BY medicine_name ASC
-       LIMIT $${paramIdx} OFFSET $${paramIdx + 1}`, [...params, limit, offset]);
-        return {
-            success: true,
-            message: 'Medicines catalogue retrieved successfully.',
-            data: {
-                medicines: listRes.rows,
-                pagination: {
-                    total,
-                    page,
-                    limit,
-                    totalPages: Math.ceil(total / limit),
-                },
-            },
-        };
+=======
+      `, SELECT, m.medicine_id, m.pharmacy_id, $, { OWN_COPY_COLUMNS }, m.requires_prescription, m.category_id, m.indications, m.min_age_years, m.max_age_years, m.dosage_notes, (SELECT), category_name, FROM, public.medicine_categories, mc, WHERE, mc.category_id = m.category_id), AS, category_name, m, created_at;
+        FROM;
+        public.medicines;
+        m;
+        $;
+        {
+            OWN_COPY_JOIN(pharmacyParam);
+        }
+        $;
+        {
+            whereClause;
+        }
+        ORDER;
+        BY;
+        COALESCE(oc.medicine_name, m.medicine_name);
+        ASC;
+        LIMIT;
+        $$;
+        {
+            paramIdx;
+        }
+        OFFSET;
+        $$;
+        {
+            paramIdx + 1;
+        }
+        `,
+      [...params, limit, offset],
+    );
+
+    return {
+      success: true,
+      message: 'Medicines catalogue retrieved successfully.',
+      data: {
+        medicines: listRes.rows,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      },
+    };
+  }
+
+  /**
+   * Category, tags (what it treats), age limits and dosage notes, checked and ready to store.
+   * Empty values become null (no category / no age limit). Missing ones stay undefined.
+   */
+  private async cleanClassification(input: {
+    categoryId?: number | string | null;
+    indications?: string[] | null;
+    minAgeYears?: number | string | null;
+    maxAgeYears?: number | string | null;
+    dosageNotes?: string | null;
+  }, current?: { min_age_years: number | null; max_age_years: number | null }) {
+    const num = (v: unknown) => (v === undefined ? undefined : v === null || v === '' ? null : Number(v));
+    const categoryId = num(input.categoryId);
+    const minAge = num(input.minAgeYears);
+    const maxAge = num(input.maxAgeYears);
+    const effMin = minAge !== undefined ? minAge : current?.min_age_years ?? null;
+    const effMax = maxAge !== undefined ? maxAge : current?.max_age_years ?? null;
+    if (effMin !== null && effMax !== null && Number(effMin) > Number(effMax)) {
+      throw new BadRequestException('Minimum age cannot be above the maximum age.');
     }
-    async cleanClassification(input, current) {
-        const num = (v) => (v === undefined ? undefined : v === null || v === '' ? null : Number(v));
-        const categoryId = num(input.categoryId);
-        const minAge = num(input.minAgeYears);
-        const maxAge = num(input.maxAgeYears);
-        const effMin = minAge !== undefined ? minAge : current?.min_age_years ?? null;
-        const effMax = maxAge !== undefined ? maxAge : current?.max_age_years ?? null;
-        if (effMin !== null && effMax !== null && Number(effMin) > Number(effMax)) {
-            throw new BadRequestException('Minimum age cannot be above the maximum age.');
-        }
-        if (categoryId !== undefined && categoryId !== null) {
-            const res = await this.db.query('SELECT 1 FROM public.medicine_categories WHERE category_id = $1', [categoryId]);
-            if (res.rows.length === 0)
-                throw new BadRequestException('Choose a category from the list.');
-        }
-        return {
-            categoryId,
-            indications: input.indications === undefined ? undefined : input.indications || [],
-            minAge,
-            maxAge,
-            dosageNotes: input.dosageNotes === undefined ? undefined : input.dosageNotes?.trim() || null,
-        };
+    if (categoryId !== undefined && categoryId !== null) {
+      const res = await this.db.query('SELECT 1 FROM public.medicine_categories WHERE category_id = $1', [categoryId]);
+      if (res.rows.length === 0) throw new BadRequestException('Choose a category from the list.');
     }
-    async createMedicine(dto, pharmacyId) {
-        const { medicineName, genericName, brandName, strength, dosageForm, description, requiresPrescription = false, } = dto;
-        const cleanName = medicineName.trim();
-        const cleanGeneric = genericName?.trim() || null;
-        const cleanBrand = brandName?.trim() || null;
-        const cleanStrength = strength?.trim() || null;
-        const cleanDosage = dosageForm?.trim() || null;
-        const cleanDesc = description?.trim() || null;
-        const cls = await this.cleanClassification(dto);
-        const clsValues = [
-            cls.categoryId ?? null,
-            cls.indications ?? [],
-            cls.minAge ?? null,
-            cls.maxAge ?? null,
-            cls.dosageNotes ?? null,
-        ];
-        const RETURNING_MEDICINE = `RETURNING medicine_id, pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description,
-         requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, created_at`;
-        if (pharmacyId) {
-            const existing = await this.db.query(`SELECT medicine_id FROM public.medicines
-         WHERE pharmacy_id = $1
-           AND LOWER(medicine_name) = LOWER($2)
-           AND LOWER(COALESCE(strength, '')) = LOWER(COALESCE($3, ''))
-           AND LOWER(COALESCE(dosage_form, '')) = LOWER(COALESCE($4, ''))
-           AND LOWER(COALESCE(brand_name, '')) = LOWER(COALESCE($5, ''))
-         LIMIT 1`, [pharmacyId, cleanName, cleanStrength || '', cleanDosage || '', cleanBrand || '']);
-            if (existing.rows.length > 0) {
-                throw new BadRequestException('A medicine with these details is already registered for this pharmacy.');
-            }
-            const res = await this.db.query(`INSERT INTO public.medicines
-          (pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
-           category_id, indications, min_age_years, max_age_years, dosage_notes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-         ${RETURNING_MEDICINE}`, [
-                pharmacyId,
-                cleanName,
-                cleanGeneric,
-                cleanBrand,
-                cleanStrength,
-                cleanDosage,
-                cleanDesc,
-                Boolean(requiresPrescription),
-                ...clsValues,
-            ]);
-            return {
-                success: true,
-                message: 'Medicine registered in pharmacy catalogue successfully.',
-                data: res.rows[0],
-            };
+    return {
+      categoryId,
+      indications: input.indications === undefined ? undefined : input.indications || [],
+      minAge,
+      maxAge,
+      dosageNotes: input.dosageNotes === undefined ? undefined : input.dosageNotes?.trim() || null,
+    };
+  }
+
+  /**
+   * Register a new medicine scoped to a specific pharmacy or globally (for admin)
+   */
+  async createMedicine(dto: CreateMedicineDto, pharmacyId?: number): Promise<ApiResponse> {
+    const {
+      medicineName,
+      genericName,
+      brandName,
+      strength,
+      dosageForm,
+      description,
+      requiresPrescription = false,
+    } = dto;
+
+    const cleanName = medicineName.trim();
+    const cleanGeneric = genericName?.trim() || null;
+    const cleanBrand = brandName?.trim() || null;
+    const cleanStrength = strength?.trim() || null;
+    const cleanDosage = dosageForm?.trim() || null;
+    const cleanDesc = description?.trim() || null;
+    const cls = await this.cleanClassification(dto);
+    const clsValues = [
+      cls.categoryId ?? null,
+      cls.indications ?? [],
+      cls.minAge ?? null,
+      cls.maxAge ?? null,
+      cls.dosageNotes ?? null,
+    ];
+    const RETURNING_MEDICINE = `;
+        RETURNING;
+        medicine_id, pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description,
+            requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, created_at `;
+
+    if (pharmacyId) {
+<<<<<<< HEAD
+      // Check if this pharmacy already registered this exact medicine
+      const existing = await this.db.query(
+        `;
+        SELECT;
+        medicine_id;
+        FROM;
+        public.medicines;
+        WHERE;
+        pharmacy_id = $1;
+        AND;
+        LOWER(medicine_name) = LOWER($2);
+        AND;
+        LOWER(COALESCE(strength, '')) = LOWER(COALESCE($3, ''));
+        AND;
+        LOWER(COALESCE(dosage_form, '')) = LOWER(COALESCE($4, ''));
+        AND;
+        LOWER(COALESCE(brand_name, '')) = LOWER(COALESCE($5, ''));
+        LIMIT;
+        1 `,
+        [pharmacyId, cleanName, cleanStrength || '', cleanDosage || '', cleanBrand || ''],
+      );
+      if (existing.rows.length > 0) {
+        throw new BadRequestException('A medicine with these details is already registered for this pharmacy.');
+      }
+
+      const res = await this.db.query(
+        `;
+        INSERT;
+        INTO;
+        public.medicines(pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes);
+        VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
+        $;
+        {
+            RETURNING_MEDICINE;
         }
-        const existingGlobal = await this.db.query(`SELECT medicine_id FROM public.medicines
-       WHERE pharmacy_id IS NULL
-         AND LOWER(medicine_name) = LOWER($1)
-         AND LOWER(COALESCE(strength, '')) = LOWER(COALESCE($2, ''))
-         AND LOWER(COALESCE(dosage_form, '')) = LOWER(COALESCE($3, ''))
-         AND LOWER(COALESCE(brand_name, '')) = LOWER(COALESCE($4, ''))
-       LIMIT 1`, [cleanName, cleanStrength || '', cleanDosage || '', cleanBrand || '']);
-        if (existingGlobal.rows.length > 0) {
-            throw new BadRequestException('A medicine with this name already exists in the catalogue.');
+        `,
+        [
+          pharmacyId,
+          cleanName,
+          cleanGeneric,
+          cleanBrand,
+          cleanStrength,
+          cleanDosage,
+          cleanDesc,
+          Boolean(requiresPrescription),
+          ...clsValues,
+        ],
+      );
+
+      return {
+        success: true,
+        message: 'Medicine registered in pharmacy catalogue successfully.',
+        data: res.rows[0],
+      };
+=======
+      // A pharmacy's new medicine: saved to its own catalogue first, then synced to the global
+      // catalogue (or linked to the identical global medicine if there is one). Stock goes on the
+      // global medicine, so every pharmacy's offers and patients' prescriptions meet in one place.
+      const fields = [
+        cleanName, cleanGeneric, cleanBrand, cleanStrength, cleanDosage, cleanDesc,
+        Boolean(requiresPrescription), ...clsValues,
+      ];
+      const sameMedicine = (scope: string) => `;
+        $;
+        {
+            scope;
         }
-        const res = await this.db.query(`INSERT INTO public.medicines
-        (pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
-         category_id, indications, min_age_years, max_age_years, dosage_notes)
-       VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       ${RETURNING_MEDICINE}`, [
-            cleanName,
-            cleanGeneric,
-            cleanBrand,
-            cleanStrength,
-            cleanDosage,
-            cleanDesc,
-            Boolean(requiresPrescription),
-            ...clsValues,
-        ]);
+        AND;
+        LOWER(medicine_name) = LOWER($A);
+        AND;
+        LOWER(COALESCE(strength, '')) = LOWER(COALESCE($B, ''));
+        AND;
+        LOWER(COALESCE(dosage_form, '')) = LOWER(COALESCE($C, ''));
+        AND;
+        LOWER(COALESCE(brand_name, '')) = LOWER(COALESCE($D, '')) `;
+      const keyParams = [cleanName, cleanStrength || '', cleanDosage || '', cleanBrand || ''];
+      const numbered = (sql: string, first: number) =>
+        sql.replace('$A', `;
+        $$;
+        {
+            first;
+        }
+        `).replace('$B', `;
+        $$;
+        {
+            first + 1;
+        }
+        `).replace('$C', `;
+        $$;
+        {
+            first + 2;
+        }
+        `).replace('$D', `;
+        $$;
+        {
+            first + 3;
+        }
+        `);
+
+      return this.db.transaction(async (client) => {
+        const existing = await client.query(
+          `;
+        SELECT;
+        medicine_id;
+        FROM;
+        public.medicines;
+        WHERE;
+        $;
+        {
+            numbered(sameMedicine('pharmacy_id = $1'), 2);
+        }
+        LIMIT;
+        1 `,
+          [pharmacyId, ...keyParams],
+        );
+        if (existing.rows.length > 0) {
+          throw new BadRequestException('A medicine with these details is already in your catalogue.');
+        }
+
+        // The global medicine: the identical one if it exists, otherwise a new one added through this pharmacy.
+        const findGlobal = () =>
+          client.query(
+            `;
+        SELECT;
+        medicine_id;
+        FROM;
+        public.medicines;
+        WHERE;
+        $;
+        {
+            numbered(sameMedicine('pharmacy_id IS NULL'), 1);
+        }
+        LIMIT;
+        1 `,
+            keyParams,
+          );
+        let globalRow = (await findGlobal()).rows[0];
+        let linkedToExisting = Boolean(globalRow);
+        if (!globalRow) {
+          globalRow = (
+            await client.query(
+              `;
+        INSERT;
+        INTO;
+        public.medicines(pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, source_pharmacy_id, admin_reviewed);
+        VALUES(NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE);
+        ON;
+        CONFLICT;
+        DO;
+        NOTHING;
+        RETURNING;
+        medicine_id `,
+              [...fields, pharmacyId],
+            )
+          ).rows[0];
+          if (!globalRow) {
+            // Another pharmacy added the same medicine a moment ago: link to theirs.
+            globalRow = (await findGlobal()).rows[0];
+            linkedToExisting = true;
+          }
+          if (!globalRow) throw new ConflictException('Could not add this medicine. Please try again.');
+        }
+        const globalId = Number(globalRow.medicine_id);
+
+        // The pharmacy's own copy, which it can edit.
+        const own = await client.query(
+          `;
+        INSERT;
+        INTO;
+        public.medicines(pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, global_medicine_id);
+        VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
+        ON;
+        CONFLICT;
+        DO;
+        NOTHING;
+        RETURNING;
+        medicine_id `,
+          [pharmacyId, ...fields, globalId],
+        );
+        if (own.rows.length === 0) {
+          // Already have a copy linked to that global medicine (registered under other details).
+          throw new BadRequestException('This medicine is already in your catalogue.');
+        }
+
+        const global = await client.query(
+          `;
+        SELECT;
+        medicine_id, pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description,
+            requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, created_at;
+        FROM;
+        public.medicines;
+        WHERE;
+        medicine_id = $1 `,
+          [globalId],
+        );
+
         return {
-            success: true,
-            message: 'Medicine registered in catalogue successfully.',
-            data: res.rows[0],
+          success: true,
+          message: linkedToExisting
+            ? 'Saved to your catalogue. It matches a medicine already in the global catalogue, so they are linked.'
+            : 'Saved to your catalogue and added to the global catalogue.',
+          // The global medicine: stock in against this one.
+          data: {
+            ...global.rows[0],
+            pharmacy_copy_id: Number(own.rows[0].medicine_id),
+            sync: linkedToExisting ? 'LINKED' : 'CREATED',
+          },
         };
+      });
+>>>>>>> origin/master
     }
-    async updateMedicine(medicineId, dto, pharmacyId, userRole) {
-        const check = await this.db.query('SELECT medicine_id, pharmacy_id, min_age_years, max_age_years FROM public.medicines WHERE medicine_id = $1', [medicineId]);
-        if (check.rows.length === 0) {
-            throw new NotFoundException(`Medicine with ID ${medicineId} not found.`);
-        }
-        const med = check.rows[0];
-        const isAdmin = userRole === 'ADMIN' || userRole === 'SYSTEM_ADMIN';
-        if (!isAdmin && pharmacyId && med.pharmacy_id !== null && Number(med.pharmacy_id) !== Number(pharmacyId)) {
-            throw new ForbiddenException('You can only update medicines registered by your own pharmacy.');
-        }
-        if (!isAdmin && med.pharmacy_id === null) {
-            throw new ForbiddenException('Global catalogue medicines can only be updated by administrators.');
-        }
-        const updates = [];
-        const params = [];
-        let paramIdx = 1;
-        if (dto.medicine_name !== undefined) {
-            updates.push(`medicine_name = $${paramIdx++}`);
-            params.push(dto.medicine_name.trim());
-        }
-        if (dto.generic_name !== undefined) {
-            updates.push(`generic_name = $${paramIdx++}`);
-            params.push(dto.generic_name.trim() || null);
-        }
-        if (dto.brand_name !== undefined) {
-            updates.push(`brand_name = $${paramIdx++}`);
-            params.push(dto.brand_name.trim() || null);
-        }
-        if (dto.strength !== undefined) {
-            updates.push(`strength = $${paramIdx++}`);
-            params.push(dto.strength.trim() || null);
-        }
-        if (dto.dosage_form !== undefined) {
-            updates.push(`dosage_form = $${paramIdx++}`);
-            params.push(dto.dosage_form.trim() || null);
-        }
-        if (dto.description !== undefined) {
-            updates.push(`description = $${paramIdx++}`);
-            params.push(dto.description.trim() || null);
-        }
-        if (dto.requires_prescription !== undefined) {
-            updates.push(`requires_prescription = $${paramIdx++}`);
-            params.push(Boolean(dto.requires_prescription));
-        }
-        const cls = await this.cleanClassification({
-            categoryId: dto.category_id,
-            indications: dto.indications,
-            minAgeYears: dto.min_age_years,
-            maxAgeYears: dto.max_age_years,
-            dosageNotes: dto.dosage_notes,
-        }, med);
-        const clsColumns = [
-            ['category_id', cls.categoryId],
-            ['indications', cls.indications],
-            ['min_age_years', cls.minAge],
-            ['max_age_years', cls.maxAge],
-            ['dosage_notes', cls.dosageNotes],
-        ];
-        for (const [column, value] of clsColumns) {
-            if (value === undefined)
-                continue;
-            updates.push(`${column} = $${paramIdx++}`);
-            params.push(value);
-        }
-        if (updates.length === 0) {
-            throw new BadRequestException('No fields provided to update.');
-        }
-        updates.push('updated_at = CURRENT_TIMESTAMP');
-        params.push(medicineId);
-        const res = await this.db.query(`UPDATE public.medicines SET ${updates.join(', ')} WHERE medicine_id = $${paramIdx} RETURNING *`, params);
-        return {
-            success: true,
-            message: 'Medicine updated successfully.',
-            data: res.rows[0],
-        };
+
+    // Global catalogue registration (pharmacy_id is null, for admin)
+    const existingGlobal = await this.db.query(
+      `;
+        SELECT;
+        medicine_id;
+        FROM;
+        public.medicines;
+        WHERE;
+        pharmacy_id;
+        IS;
+        NULL;
+        AND;
+        LOWER(medicine_name) = LOWER($1);
+        AND;
+        LOWER(COALESCE(strength, '')) = LOWER(COALESCE($2, ''));
+        AND;
+        LOWER(COALESCE(dosage_form, '')) = LOWER(COALESCE($3, ''));
+        AND;
+        LOWER(COALESCE(brand_name, '')) = LOWER(COALESCE($4, ''));
+        LIMIT;
+        1 `,
+      [cleanName, cleanStrength || '', cleanDosage || '', cleanBrand || ''],
+    );
+    if (existingGlobal.rows.length > 0) {
+      throw new BadRequestException('A medicine with this name already exists in the catalogue.');
     }
-    async getPharmacyMedicines(pharmacyId, query) {
-        const page = Math.max(1, Number(query.page) || 1);
-        const limit = Math.max(1, Math.min(100, Number(query.limit) || 10));
-        const offset = (page - 1) * limit;
-        const conditions = ['ib.pharmacy_id = $1'];
-        const params = [pharmacyId];
-        let paramIdx = 2;
-        if (query.search?.trim()) {
-            const term = `%${query.search.trim()}%`;
-            conditions.push(`(m.medicine_name ILIKE $${paramIdx} OR m.generic_name ILIKE $${paramIdx} OR m.brand_name ILIKE $${paramIdx} OR m.strength ILIKE $${paramIdx}
-          OR EXISTS (SELECT 1 FROM unnest(m.indications) AS tag WHERE tag ILIKE $${paramIdx})
-          OR EXISTS (SELECT 1 FROM public.medicine_categories mc WHERE mc.category_id = m.category_id AND mc.category_name ILIKE $${paramIdx}))`);
-            params.push(term);
+
+    const res = await this.db.query(
+      `;
+        INSERT;
+        INTO;
+        public.medicines(pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes);
+        VALUES(NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
+        $;
+        {
+            RETURNING_MEDICINE;
+        }
+        `,
+      [
+        cleanName,
+        cleanGeneric,
+        cleanBrand,
+        cleanStrength,
+        cleanDosage,
+        cleanDesc,
+        Boolean(requiresPrescription),
+        ...clsValues,
+      ],
+    );
+
+    return {
+      success: true,
+      message: 'Medicine registered in catalogue successfully.',
+      data: res.rows[0],
+    };
+  }
+
+  /**
+   * Edit medicine information in catalogue
+   */
+  async updateMedicine(
+    medicineId: number,
+    dto: UpdateMedicineDto,
+    pharmacyId?: number,
+    userRole?: string,
+  ): Promise<ApiResponse> {
+    const check = await this.db.query(
+      'SELECT medicine_id, pharmacy_id, min_age_years, max_age_years FROM public.medicines WHERE medicine_id = $1',
+      [medicineId],
+    );
+    if (check.rows.length === 0) {
+      throw new NotFoundException(`;
+        Medicine;
+        with (ID)
+            $;
+        {
+            medicineId;
+        }
+        not;
+        found. `);
+    }
+
+    const med = check.rows[0];
+    const isAdmin = userRole === 'ADMIN' || userRole === 'SYSTEM_ADMIN';
+<<<<<<< HEAD
+    if (!isAdmin && pharmacyId && med.pharmacy_id !== null && Number(med.pharmacy_id) !== Number(pharmacyId)) {
+      throw new ForbiddenException('You can only update medicines registered by your own pharmacy.');
+    }
+    if (!isAdmin && med.pharmacy_id === null) {
+      throw new ForbiddenException('Global catalogue medicines can only be updated by administrators.');
+=======
+
+    // Pharmacies edit their own catalogue copy, never the global entry other pharmacies and
+    // patients see. Editing a global medicine creates the pharmacy's copy first.
+    let targetId = medicineId;
+    let descriptiveOnly = false;
+    if (!isAdmin) {
+      if (!pharmacyId) throw new ForbiddenException('Only pharmacy staff or administrators can edit medicines.');
+      if (med.pharmacy_id !== null && Number(med.pharmacy_id) !== Number(pharmacyId)) {
+        throw new ForbiddenException('You can only update medicines in your own catalogue.');
+      }
+      if (med.pharmacy_id === null) {
+        targetId = await this.ensurePharmacyCopy(Number(pharmacyId), medicineId);
+        descriptiveOnly = true;
+      } else {
+        const link = await this.db.query('SELECT global_medicine_id FROM public.medicines WHERE medicine_id = $1', [medicineId]);
+        descriptiveOnly = link.rows[0]?.global_medicine_id != null;
+      }
+>>>>>>> origin/master
+    }
+
+    const updates: string[] = [];
+    const params: any[] = [];
+    let paramIdx = 1;
+
+    if (dto.medicine_name !== undefined) {
+      updates.push(`;
+        medicine_name = $$;
+        {
             paramIdx++;
         }
-        if (query.dosageForm?.trim()) {
-            conditions.push(`m.dosage_form ILIKE $${paramIdx}`);
-            params.push(`%${query.dosageForm.trim()}%`);
+        `);
+      params.push(dto.medicine_name.trim());
+    }
+    if (dto.generic_name !== undefined) {
+      updates.push(`;
+        generic_name = $$;
+        {
             paramIdx++;
         }
-        if (query.requiresPrescription !== undefined) {
-            conditions.push(`m.requires_prescription = $${paramIdx}`);
-            params.push(query.requiresPrescription);
+        `);
+      params.push(dto.generic_name.trim() || null);
+    }
+    if (dto.brand_name !== undefined) {
+      updates.push(`;
+        brand_name = $$;
+        {
             paramIdx++;
         }
-        const whereClause = `WHERE ${conditions.join(' AND ')}`;
-        let havingClause = '';
-        if (query.stockStatus === 'IN_STOCK') {
-            havingClause = 'HAVING COALESCE(SUM(ib.quantity), 0) > 0';
+        `);
+      params.push(dto.brand_name.trim() || null);
+    }
+    if (dto.strength !== undefined) {
+      updates.push(`;
+        strength = $$;
+        {
+            paramIdx++;
         }
-        else if (query.stockStatus === 'LOW_STOCK') {
-            havingClause = 'HAVING COALESCE(SUM(ib.quantity), 0) > 0 AND COALESCE(SUM(ib.quantity), 0) <= COALESCE(MIN(ib.reorder_level), 10)';
+        `);
+      params.push(dto.strength.trim() || null);
+    }
+    if (dto.dosage_form !== undefined) {
+      updates.push(`;
+        dosage_form = $$;
+        {
+            paramIdx++;
         }
-        else if (query.stockStatus === 'OUT_OF_STOCK') {
-            havingClause = 'HAVING COALESCE(SUM(ib.quantity), 0) = 0';
+        `);
+      params.push(dto.dosage_form.trim() || null);
+    }
+    if (dto.description !== undefined) {
+      updates.push(`;
+        description = $$;
+        {
+            paramIdx++;
         }
-        let orderBy = 'm.medicine_name ASC';
-        if (query.sortBy === 'quantity') {
-            orderBy = `total_quantity ${query.sortOrder || 'DESC'}`;
+        `);
+      params.push(dto.description.trim() || null);
+    }
+<<<<<<< HEAD
+=======
+    // Safety details (prescription, category, what it treats, age limits, dosage notes) of a medicine
+    // linked to the global catalogue come from the global entry, which admins manage. The POS and
+    // patients rely on them, so a pharmacy copy doesn't override them.
+    if (descriptiveOnly) {
+      if (updates.length === 0) throw new BadRequestException('No fields provided to update.');
+      return this.saveDescriptiveCopy(targetId, medicineId, updates, params, paramIdx);
+    }
+
+>>>>>>> origin/master
+    if (dto.requires_prescription !== undefined) {
+      updates.push(`;
+        requires_prescription = $$;
+        {
+            paramIdx++;
         }
-        else if (query.sortBy === 'expiry') {
-            orderBy = `earliest_expiry ${query.sortOrder || 'ASC'} NULLS LAST`;
+        `);
+      params.push(Boolean(dto.requires_prescription));
+    }
+
+    // Category, tags (what it treats), age limits and dosage notes.
+    const cls = await this.cleanClassification(
+      {
+        categoryId: dto.category_id,
+        indications: dto.indications,
+        minAgeYears: dto.min_age_years,
+        maxAgeYears: dto.max_age_years,
+        dosageNotes: dto.dosage_notes,
+      },
+      med,
+    );
+    const clsColumns: Array<[string, unknown]> = [
+      ['category_id', cls.categoryId],
+      ['indications', cls.indications],
+      ['min_age_years', cls.minAge],
+      ['max_age_years', cls.maxAge],
+      ['dosage_notes', cls.dosageNotes],
+    ];
+    for (const [column, value] of clsColumns) {
+      if (value === undefined) continue;
+      updates.push(`;
+        $;
+        {
+            column;
         }
-        const countQuery = `
-      SELECT COUNT(*) FROM (
-        SELECT m.medicine_id
-        FROM public.inventory_batches ib
-        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
-        ${whereClause}
-        GROUP BY m.medicine_id
-        ${havingClause}
-      ) AS aggregated
-    `;
-        const countRes = await this.db.query(countQuery, params);
-        const total = Number(countRes.rows[0]?.count || 0);
-        const dataQuery = `
-      SELECT 
+        $$;
+        {
+            paramIdx++;
+        }
+        `);
+      params.push(value);
+    }
+
+    if (updates.length === 0) {
+      throw new BadRequestException('No fields provided to update.');
+    }
+
+    updates.push('updated_at = CURRENT_TIMESTAMP');
+<<<<<<< HEAD
+    params.push(medicineId);
+
+    const res = await this.db.query(
+=======
+    // An admin editing a global medicine has reviewed it (it may have come from a pharmacy).
+    if (isAdmin && med.pharmacy_id === null) updates.push('admin_reviewed = TRUE');
+    params.push(targetId);
+
+    const res = await this.runMedicineUpdate(
+>>>>>>> origin/master
+      `;
+        UPDATE;
+        public.medicines;
+        SET;
+        $;
+        {
+            updates.join(', ');
+        }
+        WHERE;
+        medicine_id = $$;
+        {
+            paramIdx;
+        }
+        RETURNING * `,
+      params,
+    );
+
+    return {
+      success: true,
+      message: 'Medicine updated successfully.',
+      data: res.rows[0],
+    };
+  }
+
+<<<<<<< HEAD
+=======
+  /** Runs a medicine UPDATE, explaining a clash with another medicine's name. */
+  private async runMedicineUpdate(sql: string, params: unknown[]) {
+    try {
+      return await this.db.query(sql, params);
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        throw new ConflictException('Another medicine in the catalogue already has this name, strength, form and brand.');
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * The pharmacy's own copy of a global medicine, created from the global entry the first time
+   * the pharmacy edits it. Returns the copy's medicine_id.
+   */
+  private async ensurePharmacyCopy(pharmacyId: number, globalId: number): Promise<number> {
+    const findCopy = () =>
+      this.db.query(
+        'SELECT medicine_id FROM public.medicines WHERE pharmacy_id = $1 AND global_medicine_id = $2 LIMIT 1',
+        [pharmacyId, globalId],
+      );
+    const existing = await findCopy();
+    if (existing.rows.length > 0) return Number(existing.rows[0].medicine_id);
+
+    const created = await this.db.query(
+      `;
+        INSERT;
+        INTO;
+        public.medicines(pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription, category_id, indications, min_age_years, max_age_years, dosage_notes, global_medicine_id);
+        SELECT;
+        $1, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription,
+            category_id, indications, min_age_years, max_age_years, dosage_notes, medicine_id;
+        FROM;
+        public.medicines;
+        WHERE;
+        medicine_id = $2;
+        AND;
+        pharmacy_id;
+        IS;
+        NULL;
+        ON;
+        CONFLICT;
+        DO;
+        NOTHING;
+        RETURNING;
+        medicine_id `,
+      [pharmacyId, globalId],
+    );
+    if (created.rows.length > 0) return Number(created.rows[0].medicine_id);
+
+    // Created by a parallel request, or the pharmacy already has an unlinked medicine with these details.
+    const again = await findCopy();
+    if (again.rows.length > 0) return Number(again.rows[0].medicine_id);
+    throw new ConflictException(
+      'Your catalogue already has a separate medicine with these details. Edit that one instead.',
+    );
+  }
+
+  /**
+   * Saves name, brand, strength, form or description to the pharmacy's copy. Answers with the
+   * medicine the pharmacy edited (its ID stays the one its stock is on), showing the copy's details.
+   */
+  private async saveDescriptiveCopy(
+    copyId: number,
+    requestedId: number,
+    updates: string[],
+    params: unknown[],
+    paramIdx: number,
+  ): Promise<ApiResponse> {
+    const res = await this.runMedicineUpdate(
+      `;
+        UPDATE;
+        public.medicines;
+        SET;
+        $;
+        {
+            updates.join(', ');
+        }
+        updated_at = CURRENT_TIMESTAMP;
+        WHERE;
+        medicine_id = $$;
+        {
+            paramIdx;
+        }
+        RETURNING;
+        medicine_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, global_medicine_id `,
+      [...params, copyId],
+    );
+    const copy = res.rows[0];
+    return {
+      success: true,
+      message:
+        'Saved to your catalogue. Prescription, age limits, category, what it treats and dosage notes come from the global catalogue, which PharmaTrack admins manage.',
+      data: {
+        ...copy,
+        medicine_id: requestedId,
+        own_copy_id: Number(copy.medicine_id),
+        safety_managed_globally: true,
+      },
+    };
+  }
+
+>>>>>>> origin/master
+  /**
+   * Display all medicines available in the pharmacy's inventory with aggregated stock
+   */
+  async getPharmacyMedicines(pharmacyId: number, query: QueryInventoryDto): Promise<ApiResponse> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query.limit) || 10));
+    const offset = (page - 1) * limit;
+
+    const conditions: string[] = ['ib.pharmacy_id = $1'];
+    const params: any[] = [pharmacyId];
+    let paramIdx = 2;
+
+    if (query.search?.trim()) {
+      const term = ` % $;
+        {
+            query.search.trim();
+        }
+         % `;
+      conditions.push(
+<<<<<<< HEAD
+        `(m.medicine_name, ILIKE, $$, { paramIdx }, OR, m.generic_name, ILIKE, $$, { paramIdx }, OR, m.brand_name, ILIKE, $$, { paramIdx }, OR, m.strength, ILIKE, $$, { paramIdx }, OR, EXISTS(SELECT, 1, FROM, unnest(m.indications), AS, tag, WHERE, tag, ILIKE, $$, { paramIdx }), OR, EXISTS(SELECT, 1, FROM, public.medicine_categories, mc, WHERE, mc.category_id = m.category_id, AND, mc.category_name, ILIKE, $$, { paramIdx })) `,
+      );
+      params.push(term);
+      paramIdx++;
+    }
+
+    if (query.dosageForm?.trim()) {
+<<<<<<< HEAD
+      conditions.push(`;
+        m.dosage_form;
+        ILIKE;
+        $$;
+        {
+            paramIdx;
+        }
+        `);
+=======
+      conditions.push(`;
+        COALESCE(oc.dosage_form, m.dosage_form);
+        ILIKE;
+        $$;
+        {
+            paramIdx;
+        }
+        `);
+>>>>>>> origin/master
+      params.push(` % $;
+        {
+            query.dosageForm.trim();
+        }
+         % `);
+      paramIdx++;
+    }
+
+    if (query.requiresPrescription !== undefined) {
+      conditions.push(`;
+        m.requires_prescription = $$;
+        {
+            paramIdx;
+        }
+        `);
+      params.push(query.requiresPrescription);
+      paramIdx++;
+    }
+
+    const whereClause = `;
+        WHERE;
+        $;
+        {
+            conditions.join(' AND ');
+        }
+        `;
+
+    // Having clause for stock status filter
+    let havingClause = '';
+    if (query.stockStatus === 'IN_STOCK') {
+      havingClause = 'HAVING COALESCE(SUM(ib.quantity), 0) > 0';
+    } else if (query.stockStatus === 'LOW_STOCK') {
+      havingClause = 'HAVING COALESCE(SUM(ib.quantity), 0) > 0 AND COALESCE(SUM(ib.quantity), 0) <= COALESCE(MIN(ib.reorder_level), 10)';
+    } else if (query.stockStatus === 'OUT_OF_STOCK') {
+      havingClause = 'HAVING COALESCE(SUM(ib.quantity), 0) = 0';
+    }
+
+    // Determine sorting
+<<<<<<< HEAD
+    let orderBy = 'm.medicine_name ASC';
+=======
+    let orderBy = 'COALESCE(oc.medicine_name, m.medicine_name) ASC';
+>>>>>>> origin/master
+    if (query.sortBy === 'quantity') {
+      orderBy = `;
+        total_quantity;
+        $;
+        {
+            query.sortOrder || 'DESC';
+        }
+        `;
+    } else if (query.sortBy === 'expiry') {
+      orderBy = `;
+        earliest_expiry;
+        $;
+        {
+            query.sortOrder || 'ASC';
+        }
+        NULLS;
+        LAST `;
+    }
+
+    const countQuery = `;
+        SELECT;
+        COUNT( * );
+        FROM(SELECT, m.medicine_id, FROM, public.inventory_batches, ib, JOIN, public.medicines, m, ON, m.medicine_id = ib.medicine_id, $, { whereClause }, GROUP, BY, m.medicine_id, $, { havingClause });
+        AS;
+        aggregated `;
+    const countRes = await this.db.query(countQuery, params);
+    const total = Number(countRes.rows[0]?.count || 0);
+
+    const dataQuery = `;
+        SELECT;
         m.medicine_id,
-        m.medicine_name,
-        m.generic_name,
-        m.brand_name,
-        m.strength,
-        m.dosage_form,
-        m.requires_prescription,
-        m.description,
-        m.category_id,
-        (SELECT category_name FROM public.medicine_categories mc WHERE mc.category_id = m.category_id) AS category_name,
-        m.indications,
-        m.min_age_years,
-        m.max_age_years,
-        m.dosage_notes,
-        COUNT(ib.inventory_id) AS batch_count,
-        COALESCE(SUM(ib.quantity), 0)::INTEGER AS total_quantity,
-        MIN(ib.reorder_level) AS min_reorder_level,
-        MIN(ib.unit_price) AS min_unit_price,
-        MAX(ib.unit_price) AS max_unit_price,
-        MIN(ib.expiry_date) AS earliest_expiry,
-        CASE 
-          WHEN COALESCE(SUM(ib.quantity), 0) = 0 THEN 'OUT_OF_STOCK'
-          WHEN COALESCE(SUM(ib.quantity), 0) <= COALESCE(MIN(ib.reorder_level), 10) THEN 'LOW_STOCK'
-          ELSE 'IN_STOCK'
-        END AS stock_status
-      FROM public.inventory_batches ib
-      JOIN public.medicines m ON m.medicine_id = ib.medicine_id
-      ${whereClause}
-      GROUP BY m.medicine_id
-      ${havingClause}
-      ORDER BY ${orderBy}
-      LIMIT $${paramIdx} OFFSET $${paramIdx + 1}
-    `;
-        const listRes = await this.db.query(dataQuery, [...params, limit, offset]);
-        return {
-            success: true,
-            message: 'Pharmacy medicine inventory retrieved successfully.',
-            data: {
-                medicines: listRes.rows,
-                pagination: {
-                    total,
-                    page,
-                    limit,
-                    totalPages: Math.ceil(total / limit),
-                },
-            },
-        };
-    }
-    async getMedicineDetails(pharmacyId, medicineId) {
-        const medRes = await this.db.query(`SELECT m.*, mc.category_name
-       FROM public.medicines m
-       LEFT JOIN public.medicine_categories mc ON mc.category_id = m.category_id
-       WHERE m.medicine_id = $1 AND (m.pharmacy_id IS NULL OR m.pharmacy_id = $2)`, [medicineId, pharmacyId]);
-        if (medRes.rows.length === 0) {
-            throw new NotFoundException(`Medicine with ID ${medicineId} not found.`);
+            m.medicine_name,
+            m.generic_name,
+            m.brand_name,
+            m.strength,
+            m.dosage_form,
+            m.requires_prescription,
+            m.description,
+            m.category_id,
+            (SELECT);
+        category_name;
+        FROM;
+        public.medicine_categories;
+        mc;
+        WHERE;
+        mc.category_id = m.category_id;
+        AS;
+        category_name,
+            m.indications,
+            m.min_age_years,
+            m.max_age_years,
+            m.dosage_notes,
+            COUNT(ib.inventory_id);
+        AS;
+        batch_count,
+            COALESCE(SUM(ib.quantity), 0);
+        INTEGER;
+        AS;
+        total_quantity,
+            MIN(ib.reorder_level);
+        AS;
+        min_reorder_level,
+            MIN(ib.unit_price);
+        AS;
+        min_unit_price,
+            MAX(ib.unit_price);
+        AS;
+        max_unit_price,
+            MIN(ib.expiry_date);
+        AS;
+        earliest_expiry,
+            CASE;
+        WHEN;
+        COALESCE(SUM(ib.quantity), 0) = 0;
+        THEN;
+        'OUT_OF_STOCK';
+        WHEN;
+        COALESCE(SUM(ib.quantity), 0) <= COALESCE(MIN(ib.reorder_level), 10);
+        THEN;
+        'LOW_STOCK';
+        ELSE;
+        'IN_STOCK';
+        END;
+        AS;
+        stock_status;
+        FROM;
+        public.inventory_batches;
+        ib;
+        JOIN;
+        public.medicines;
+        m;
+        ON;
+        m.medicine_id = ib.medicine_id;
+        $;
+        {
+            whereClause;
         }
-        const batchesRes = await this.db.query(`SELECT 
+        GROUP;
+        BY;
+        m.medicine_id;
+        $;
+        {
+            havingClause;
+        }
+        ORDER;
+        BY;
+        $;
+        {
+            orderBy;
+        }
+        LIMIT;
+        $$;
+        {
+            paramIdx;
+        }
+        OFFSET;
+        $$;
+        {
+            paramIdx + 1;
+        }
+        `;
+
+    const listRes = await this.db.query(dataQuery, [...params, limit, offset]);
+
+    return {
+      success: true,
+      message: 'Pharmacy medicine inventory retrieved successfully.',
+      data: {
+        medicines: listRes.rows,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      },
+    };
+  }
+
+  /**
+   * View complete medicine details and all its batches in this pharmacy (FEFO ordered)
+   */
+  async getMedicineDetails(pharmacyId: number, medicineId: number): Promise<ApiResponse> {
+    const medRes = await this.db.query(
+<<<<<<< HEAD
+      `;
+        SELECT;
+        m. * , mc.category_name;
+        FROM;
+        public.medicines;
+        m;
+        LEFT;
+        JOIN;
+        public.medicine_categories;
+        mc;
+        ON;
+        mc.category_id = m.category_id;
+        WHERE;
+        m.medicine_id = $1;
+        AND(m.pharmacy_id, IS, NULL, OR, m.pharmacy_id = $2) `,
+      [medicineId, pharmacyId],
+    );
+    if (medRes.rows.length === 0) {
+      throw new NotFoundException(`;
+        Medicine;
+        with (ID)
+            $;
+        {
+            medicineId;
+        }
+        not;
+        found. `);
+    }
+
+    const batchesRes = await this.db.query(
+      `;
+        SELECT;
         ib.inventory_id,
-        ib.batch_number,
-        ib.quantity,
-        ib.unit_price,
-        ib.purchase_price,
-        COALESCE(ib.selling_price, ib.unit_price) AS selling_price,
-        to_char(ib.expiry_date, 'YYYY-MM-DD') AS expiry_date,
-        ib.reorder_level,
-        ib.status,
-        ib.last_restocked_at,
-        ib.updated_at,
-        CASE 
-          WHEN ib.expiry_date < CURRENT_DATE THEN true 
-          ELSE false 
-        END AS is_expired,
-        (ib.expiry_date - CURRENT_DATE) AS days_until_expiry
-       FROM public.inventory_batches ib
-       WHERE ib.pharmacy_id = $1 AND ib.medicine_id = $2
-       ORDER BY ib.expiry_date ASC NULLS LAST, ib.inventory_id ASC`, [pharmacyId, medicineId]);
-        const totalStock = batchesRes.rows.reduce((sum, b) => sum + Number(b.quantity), 0);
-        return {
-            success: true,
-            message: 'Medicine details retrieved successfully.',
-            data: {
-                medicine: medRes.rows[0],
-                totalAvailableStock: totalStock,
-                batchCount: batchesRes.rows.length,
-                batches: batchesRes.rows,
-            },
-        };
+            ib.batch_number,
+            ib.quantity,
+            ib.unit_price,
+            ib.purchase_price,
+            COALESCE(ib.selling_price, ib.unit_price);
+        AS;
+        selling_price,
+            to_char(ib.expiry_date, 'YYYY-MM-DD');
+        AS;
+        expiry_date,
+            ib.reorder_level,
+            ib.status,
+            ib.last_restocked_at,
+            ib.updated_at,
+            CASE;
+        WHEN;
+        ib.expiry_date < CURRENT_DATE;
+        THEN;
+        true;
+        ELSE;
+        false;
+        END;
+        AS;
+        is_expired,
+            (ib.expiry_date - CURRENT_DATE);
+        AS;
+        days_until_expiry;
+        FROM;
+        public.inventory_batches;
+        ib;
+        WHERE;
+        ib.pharmacy_id = $1;
+        AND;
+        ib.medicine_id = $2;
+        ORDER;
+        BY;
+        ib.expiry_date;
+        ASC;
+        NULLS;
+        LAST, ib.inventory_id;
+        ASC `,
+      [pharmacyId, medicineId],
+    );
+
+    const totalStock = batchesRes.rows.reduce((sum, b) => sum + Number(b.quantity), 0);
+
+    return {
+      success: true,
+      message: 'Medicine details retrieved successfully.',
+      data: {
+        medicine: medRes.rows[0],
+        totalAvailableStock: totalStock,
+        batchCount: batchesRes.rows.length,
+        batches: batchesRes.rows,
+      },
+    };
+  }
+
+  // =========================================================================
+  // 3. ADD NEW STOCK / RECEIVE BATCH (Section 5)
+  // =========================================================================
+
+  async addStock(
+    pharmacyId: number,
+    dto: AddStockDto,
+    userEmail?: ActorRef,
+  ): Promise<ApiResponse> {
+    const {
+      medicineId,
+      batchNumber,
+      quantityReceived,
+      expiryDate,
+      reorderLevel = 10,
+      notes,
+    } = dto;
+
+    const purchasePrice = dto.purchasePrice ?? dto.unitPrice ?? 0;
+    const sellingPrice = dto.sellingPrice ?? dto.unitPrice ?? 0;
+    const unitPrice = sellingPrice;
+
+    // 1. Validate quantity > 0
+    if (quantityReceived <= 0) {
+      throw new BadRequestException('Quantity received must be greater than zero.');
     }
-    async addStock(pharmacyId, dto, userEmail) {
-        const { medicineId, batchNumber, quantityReceived, expiryDate, reorderLevel = 10, notes, } = dto;
-        const purchasePrice = dto.purchasePrice ?? dto.unitPrice ?? 0;
-        const sellingPrice = dto.sellingPrice ?? dto.unitPrice ?? 0;
-        const unitPrice = sellingPrice;
-        if (quantityReceived <= 0) {
-            throw new BadRequestException('Quantity received must be greater than zero.');
-        }
-        if (unitPrice < 0 || purchasePrice < 0 || sellingPrice < 0) {
-            throw new BadRequestException('Prices cannot be negative.');
-        }
-        const expDate = new Date(expiryDate);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        if (isNaN(expDate.getTime()) || expDate <= today) {
-            throw new BadRequestException('Expiry date must be a valid future date.');
-        }
-        const medRes = await this.db.query('SELECT medicine_id, medicine_name, strength FROM public.medicines WHERE medicine_id = $1 AND (pharmacy_id IS NULL OR pharmacy_id = $2)', [medicineId, pharmacyId]);
-        if (medRes.rows.length === 0) {
-            throw new NotFoundException(`Medicine with ID ${medicineId} not found in catalogue.`);
-        }
-        const medicine = medRes.rows[0];
-        const pharmRes = await this.db.query('SELECT pharmacy_id, pharmacy_name, is_active FROM public.pharmacies WHERE pharmacy_id = $1', [pharmacyId]);
-        if (pharmRes.rows.length === 0 || !pharmRes.rows[0].is_active) {
-            throw new ForbiddenException('Pharmacy account not found or is inactive.');
-        }
-        const pharmacyUserId = await this.getPharmacyUserId(pharmacyId, userEmail);
-        const result = await this.db.transaction(async (client) => {
-            const existingBatch = await client.query(`SELECT inventory_id, quantity, unit_price 
-         FROM public.inventory_batches 
-         WHERE pharmacy_id = $1 AND medicine_id = $2 AND batch_number = $3 
-         LIMIT 1`, [pharmacyId, medicineId, batchNumber.trim()]);
-            let batchRecord;
-            let prevQuantity = 0;
-            let newQuantity = quantityReceived;
-            if (existingBatch.rows.length > 0) {
-                const eb = existingBatch.rows[0];
-                prevQuantity = Number(eb.quantity);
-                newQuantity = prevQuantity + quantityReceived;
-                const updateRes = await client.query(`UPDATE public.inventory_batches 
-           SET quantity = $1, unit_price = $2, purchase_price = $3, selling_price = $4, last_restocked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, status = 'ACTIVE'
-           WHERE inventory_id = $5
-           RETURNING inventory_id, pharmacy_id, medicine_id, batch_number, quantity, unit_price, purchase_price, selling_price, to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date, reorder_level, status, last_restocked_at`, [newQuantity, unitPrice, purchasePrice, sellingPrice, eb.inventory_id]);
-                batchRecord = updateRes.rows[0];
-            }
-            else {
-                const insertRes = await client.query(`INSERT INTO public.inventory_batches 
-            (pharmacy_id, medicine_id, batch_number, quantity, unit_price, purchase_price, selling_price, expiry_date, reorder_level, last_restocked_at, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP, 'ACTIVE')
-           RETURNING inventory_id, pharmacy_id, medicine_id, batch_number, quantity, unit_price, purchase_price, selling_price, to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date, reorder_level, status, last_restocked_at`, [pharmacyId, medicineId, batchNumber.trim(), quantityReceived, unitPrice, purchasePrice, sellingPrice, expiryDate, reorderLevel]);
-                batchRecord = insertRes.rows[0];
-            }
-            const txRes = await client.query(`INSERT INTO public.inventory_transactions 
-          (inventory_id, pharmacy_id, pharmacy_user_id, transaction_type, quantity, previous_quantity, new_quantity, reason, notes)
-         VALUES ($1, $2, $3, 'STOCK_IN', $4, $5, $6, $7, $8)
-         RETURNING transaction_id, transaction_type, quantity, previous_quantity, new_quantity, reason, notes, created_at`, [
-                batchRecord.inventory_id,
-                pharmacyId,
-                pharmacyUserId,
-                quantityReceived,
-                prevQuantity,
-                newQuantity,
-                'New stock received',
-                notes?.trim() || null,
-            ]);
-            await client.query(`INSERT INTO public.notifications 
-          (pharmacy_id, pharmacy_user_id, notification_type, title, message)
-         VALUES ($1, $2, 'GENERAL', $3, $4)`, [
-                pharmacyId,
-                pharmacyUserId,
-                `Stock In: ${medicine.medicine_name}`,
-                `Added ${quantityReceived} units of ${medicine.medicine_name} (Batch: ${batchNumber.trim()}). Total batch stock: ${newQuantity}.`,
-            ]);
-            return {
-                batch: batchRecord,
-                transaction: txRes.rows[0],
-            };
-        });
-        return {
-            success: true,
-            message: 'New stock registered successfully.',
-            data: {
-                medicine: {
-                    id: Number(medicine.medicine_id),
-                    name: medicine.medicine_name,
-                    strength: medicine.strength,
-                },
-                batch: result.batch,
-                transaction: result.transaction,
-            },
-        };
+
+    // 2. Validate unit price >= 0
+    if (unitPrice < 0 || purchasePrice < 0 || sellingPrice < 0) {
+      throw new BadRequestException('Prices cannot be negative.');
     }
-    async adjustStock(pharmacyId, dto, userEmail) {
-        const { inventoryId, adjustmentType, quantity, reason, notes } = dto;
-        const batchRes = await this.db.query(`SELECT 
-        ib.inventory_id,
-        ib.pharmacy_id,
-        ib.medicine_id,
-        ib.batch_number,
-        ib.quantity,
-        ib.unit_price,
-        ib.reorder_level,
-        ib.status,
-        m.medicine_name
-       FROM public.inventory_batches ib
-       JOIN public.medicines m ON m.medicine_id = ib.medicine_id
-       WHERE ib.inventory_id = $1 AND ib.pharmacy_id = $2`, [inventoryId, pharmacyId]);
-        if (batchRes.rows.length === 0) {
-            throw new NotFoundException(`Batch with ID ${inventoryId} not found in your pharmacy's inventory.`);
+
+    // 3. Validate expiry date (must be in future)
+    const expDate = new Date(expiryDate);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (isNaN(expDate.getTime()) || expDate <= today) {
+      throw new BadRequestException('Expiry date must be a valid future date.');
+    }
+
+    // 4. Verify medicine exists in catalogue and is accessible to this pharmacy
+    const medRes = await this.db.query(
+      'SELECT medicine_id, medicine_name, strength FROM public.medicines WHERE medicine_id = $1 AND (pharmacy_id IS NULL OR pharmacy_id = $2)',
+      [medicineId, pharmacyId],
+    );
+    if (medRes.rows.length === 0) {
+      throw new NotFoundException(`;
+        Medicine;
+        with (ID)
+            $;
+        {
+            medicineId;
         }
-        const batch = batchRes.rows[0];
-        const currentQty = Number(batch.quantity);
-        let newQty;
-        let deltaQty;
-        switch (adjustmentType) {
-            case 'INCREASE':
-                if (quantity <= 0) {
-                    throw new BadRequestException('Adjustment quantity must be greater than zero for INCREASE.');
-                }
-                deltaQty = quantity;
-                newQty = currentQty + quantity;
-                break;
-            case 'DECREASE':
-            case 'DAMAGED':
-            case 'EXPIRED':
-            case 'LOST':
-                if (quantity <= 0) {
-                    throw new BadRequestException(`Adjustment quantity must be greater than zero for ${adjustmentType}.`);
-                }
-                if (currentQty - quantity < 0) {
-                    throw new BadRequestException(`Cannot reduce ${quantity} items. Available quantity is only ${currentQty}. Negative stock is prohibited.`);
-                }
-                deltaQty = quantity;
-                newQty = currentQty - quantity;
-                break;
-            case 'PHYSICAL_COUNT':
-                if (quantity < 0) {
-                    throw new BadRequestException('Physical count quantity cannot be negative.');
-                }
-                deltaQty = Math.abs(quantity - currentQty);
-                newQty = quantity;
-                break;
-            default:
-                throw new BadRequestException(`Unsupported adjustment type: ${adjustmentType}`);
+        not;
+        found in catalogue. `);
+    }
+    const medicine = medRes.rows[0];
+
+    // 5. Verify pharmacy exists and is active
+    const pharmRes = await this.db.query(
+      'SELECT pharmacy_id, pharmacy_name, is_active FROM public.pharmacies WHERE pharmacy_id = $1',
+      [pharmacyId],
+    );
+    if (pharmRes.rows.length === 0 || !pharmRes.rows[0].is_active) {
+      throw new ForbiddenException('Pharmacy account not found or is inactive.');
+    }
+
+    // 6. Resolve pharmacy user for audit trail
+    const pharmacyUserId = await this.getPharmacyUserId(pharmacyId, userEmail);
+
+    // 7. Atomic transaction: create batch, record transaction, notify
+    const result = await this.db.transaction(async (client) => {
+      // Check if this exact batch number already exists for this pharmacy and medicine
+      const existingBatch = await client.query(
+        `;
+        SELECT;
+        inventory_id, quantity, unit_price;
+        FROM;
+        public.inventory_batches;
+        WHERE;
+        pharmacy_id = $1;
+        AND;
+        medicine_id = $2;
+        AND;
+        batch_number = $3;
+        LIMIT;
+        1 `,
+        [pharmacyId, medicineId, batchNumber.trim()],
+      );
+
+      let batchRecord: any;
+      let prevQuantity = 0;
+      let newQuantity = quantityReceived;
+
+      if (existingBatch.rows.length > 0) {
+        // If same batch exists, increment existing batch quantity and update restock date
+        const eb = existingBatch.rows[0];
+        prevQuantity = Number(eb.quantity);
+        newQuantity = prevQuantity + quantityReceived;
+
+        const updateRes = await client.query(
+          `;
+        UPDATE;
+        public.inventory_batches;
+        SET;
+        quantity = $1, unit_price = $2, purchase_price = $3, selling_price = $4, last_restocked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, status = 'ACTIVE';
+        WHERE;
+        inventory_id = $5;
+        RETURNING;
+        inventory_id, pharmacy_id, medicine_id, batch_number, quantity, unit_price, purchase_price, selling_price, to_char(expiry_date, 'YYYY-MM-DD');
+        AS;
+        expiry_date, reorder_level, status, last_restocked_at `,
+          [newQuantity, unitPrice, purchasePrice, sellingPrice, eb.inventory_id],
+        );
+        batchRecord = updateRes.rows[0];
+      } else {
+        // Insert new batch record
+        const insertRes = await client.query(
+          `;
+        INSERT;
+        INTO;
+        public.inventory_batches(pharmacy_id, medicine_id, batch_number, quantity, unit_price, purchase_price, selling_price, expiry_date, reorder_level, last_restocked_at, status);
+        VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP, 'ACTIVE');
+        RETURNING;
+        inventory_id, pharmacy_id, medicine_id, batch_number, quantity, unit_price, purchase_price, selling_price, to_char(expiry_date, 'YYYY-MM-DD');
+        AS;
+        expiry_date, reorder_level, status, last_restocked_at `,
+          [pharmacyId, medicineId, batchNumber.trim(), quantityReceived, unitPrice, purchasePrice, sellingPrice, expiryDate, reorderLevel],
+        );
+        batchRecord = insertRes.rows[0];
+      }
+
+      // Record in inventory_transactions
+      const txRes = await client.query(
+        `;
+        INSERT;
+        INTO;
+        public.inventory_transactions(inventory_id, pharmacy_id, pharmacy_user_id, transaction_type, quantity, previous_quantity, new_quantity, reason, notes);
+        VALUES($1, $2, $3, 'STOCK_IN', $4, $5, $6, $7, $8);
+        RETURNING;
+        transaction_id, transaction_type, quantity, previous_quantity, new_quantity, reason, notes, created_at `,
+        [
+          batchRecord.inventory_id,
+          pharmacyId,
+          pharmacyUserId,
+          quantityReceived,
+          prevQuantity,
+          newQuantity,
+          'New stock received',
+          notes?.trim() || null,
+        ],
+      );
+
+      // Create notification
+      await client.query(
+        `;
+        INSERT;
+        INTO;
+        public.notifications(pharmacy_id, pharmacy_user_id, notification_type, title, message);
+        VALUES($1, $2, 'GENERAL', $3, $4) `,
+        [
+          pharmacyId,
+          pharmacyUserId,
+          `;
+        Stock;
+        In: $;
+        {
+            medicine.medicine_name;
         }
-        let newStatus = batch.status;
-        if (newQty === 0) {
-            newStatus = adjustmentType === 'EXPIRED' ? 'EXPIRED' : 'DEPLETED';
+        `,
+          `;
+        Added;
+        $;
+        {
+            quantityReceived;
         }
-        else if (batch.status === 'DEPLETED' && newQty > 0) {
-            newStatus = 'ACTIVE';
+        units;
+        of;
+        $;
+        {
+            medicine.medicine_name;
         }
-        const pharmacyUserId = await this.getPharmacyUserId(pharmacyId, userEmail);
-        const result = await this.db.transaction(async (client) => {
-            const updatedBatchRes = await client.query(`UPDATE public.inventory_batches 
+        (Batch, { batchNumber, trim }) => ;
+        ();
+    }
+    Total;
+    batch;
+    stock;
+};
+InventoryService = InventoryService_1 = __decorate([
+    Injectable(),
+    __metadata("design:paramtypes", [DatabaseService])
+], InventoryService);
+export { InventoryService };
+{
+    newQuantity;
+}
+`,
+        ],
+      );
+
+      return {
+        batch: batchRecord,
+        transaction: txRes.rows[0],
+      };
+    });
+
+    return {
+      success: true,
+      message: 'New stock registered successfully.',
+      data: {
+        medicine: {
+          id: Number(medicine.medicine_id),
+          name: medicine.medicine_name,
+          strength: medicine.strength,
+        },
+        batch: result.batch,
+        transaction: result.transaction,
+      },
+    };
+  }
+
+  // =========================================================================
+  // 4. STOCK ADJUSTMENTS (Section 6 & 10)
+  // =========================================================================
+
+  async adjustStock(
+    pharmacyId: number,
+    dto: StockAdjustmentDto,
+    userEmail?: ActorRef,
+  ): Promise<ApiResponse> {
+    const { inventoryId, adjustmentType, quantity, reason, notes } = dto;
+
+    // 1. Verify batch belongs to pharmacy (strict data isolation!)
+    const batchRes = await this.db.query(
+      `;
+SELECT;
+ib.inventory_id,
+    ib.pharmacy_id,
+    ib.medicine_id,
+    ib.batch_number,
+    ib.quantity,
+    ib.unit_price,
+    ib.reorder_level,
+    ib.status,
+    m.medicine_name;
+FROM;
+public.inventory_batches;
+ib;
+JOIN;
+public.medicines;
+m;
+ON;
+m.medicine_id = ib.medicine_id;
+WHERE;
+ib.inventory_id = $1;
+AND;
+ib.pharmacy_id = $2 `,
+      [inventoryId, pharmacyId],
+    );
+
+    if (batchRes.rows.length === 0) {
+      throw new NotFoundException(
+        `;
+Batch;
+with (ID)
+    $;
+{
+    inventoryId;
+}
+not;
+found in your;
+pharmacy;
+'s inventory.`,;
+;
+const batch = batchRes.rows[0];
+const currentQty = Number(batch.quantity);
+let newQty;
+let deltaQty;
+switch (adjustmentType) {
+    case 'INCREASE':
+        if (quantity <= 0) {
+            throw new BadRequestException('Adjustment quantity must be greater than zero for INCREASE.');
+        }
+        deltaQty = quantity;
+        newQty = currentQty + quantity;
+        break;
+    case 'DECREASE':
+    case 'DAMAGED':
+    case 'EXPIRED':
+    case 'LOST':
+        if (quantity <= 0) {
+            throw new BadRequestException(`Adjustment quantity must be greater than zero for ${adjustmentType}.`);
+        }
+        if (currentQty - quantity < 0) {
+            throw new BadRequestException(`Cannot reduce ${quantity} items. Available quantity is only ${currentQty}. Negative stock is prohibited.`);
+        }
+        deltaQty = quantity;
+        newQty = currentQty - quantity;
+        break;
+    case 'PHYSICAL_COUNT':
+        if (quantity < 0) {
+            throw new BadRequestException('Physical count quantity cannot be negative.');
+        }
+        deltaQty = Math.abs(quantity - currentQty);
+        newQty = quantity;
+        break;
+    default:
+        throw new BadRequestException(`Unsupported adjustment type: ${adjustmentType}`);
+}
+let newStatus = batch.status;
+if (newQty === 0) {
+    newStatus = adjustmentType === 'EXPIRED' ? 'EXPIRED' : 'DEPLETED';
+}
+else if (batch.status === 'DEPLETED' && newQty > 0) {
+    newStatus = 'ACTIVE';
+}
+const pharmacyUserId = await this.getPharmacyUserId(pharmacyId, userEmail);
+const result = await this.db.transaction(async (client) => {
+    const updatedBatchRes = await client.query(`UPDATE public.inventory_batches 
          SET quantity = $1, status = $2, updated_at = CURRENT_TIMESTAMP
          WHERE inventory_id = $3
          RETURNING inventory_id, pharmacy_id, medicine_id, batch_number, quantity, unit_price, to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date, reorder_level, status, updated_at`, [newQty, newStatus, inventoryId]);
-            const txRes = await client.query(`INSERT INTO public.inventory_transactions 
+    const txRes = await client.query(`INSERT INTO public.inventory_transactions 
           (inventory_id, pharmacy_id, pharmacy_user_id, transaction_type, quantity, previous_quantity, new_quantity, reason, notes)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING transaction_id, transaction_type, quantity, previous_quantity, new_quantity, reason, notes, created_at`, [
-                inventoryId,
-                pharmacyId,
-                pharmacyUserId,
-                `ADJUSTMENT_${adjustmentType}`,
-                deltaQty,
-                currentQty,
-                newQty,
-                reason.trim(),
-                notes?.trim() || null,
-            ]);
-            if (newQty === 0) {
-                await client.query(`INSERT INTO public.notifications 
+        inventoryId,
+        pharmacyId,
+        pharmacyUserId,
+        `ADJUSTMENT_${adjustmentType}`,
+        deltaQty,
+        currentQty,
+        newQty,
+        reason.trim(),
+        notes?.trim() || null,
+    ]);
+    if (newQty === 0) {
+        await client.query(`INSERT INTO public.notifications 
             (pharmacy_id, pharmacy_user_id, notification_type, title, message)
            VALUES ($1, $2, 'LOW_STOCK', $3, $4)`, [
-                    pharmacyId,
-                    pharmacyUserId,
-                    `Out of Stock: ${batch.medicine_name}`,
-                    `Batch ${batch.batch_number} of ${batch.medicine_name} is now completely out of stock following a ${adjustmentType} adjustment.`,
-                ]);
-            }
-            else if (newQty <= Number(batch.reorder_level)) {
-                await client.query(`INSERT INTO public.notifications 
-            (pharmacy_id, pharmacy_user_id, notification_type, title, message)
-           VALUES ($1, $2, 'LOW_STOCK', $3, $4)`, [
-                    pharmacyId,
-                    pharmacyUserId,
-                    `Low Stock Warning: ${batch.medicine_name}`,
-                    `Batch ${batch.batch_number} of ${batch.medicine_name} is low on stock (${newQty} remaining, threshold: ${batch.reorder_level}).`,
-                ]);
-            }
-            return {
-                batch: updatedBatchRes.rows[0],
-                transaction: txRes.rows[0],
-            };
-        });
-        return {
-            success: true,
-            message: `Stock adjusted successfully (${adjustmentType}).`,
-            data: result,
-        };
+            pharmacyId,
+            pharmacyUserId,
+            `Out of Stock: ${batch.medicine_name}`,
+            `Batch ${batch.batch_number} of ${batch.medicine_name} is now completely out of stock following a ${adjustmentType} adjustment.`,
+        ]);
     }
-    async getBatches(pharmacyId, query) {
-        const page = Math.max(1, Number(query.page) || 1);
-        const limit = Math.max(1, Math.min(100, Number(query.limit) || 10));
-        const offset = (page - 1) * limit;
-        const conditions = ['ib.pharmacy_id = $1'];
-        const params = [pharmacyId];
-        let paramIdx = 2;
-        if (query.search?.trim()) {
-            const term = `%${query.search.trim()}%`;
-            conditions.push(`(ib.batch_number ILIKE $${paramIdx} OR m.medicine_name ILIKE $${paramIdx} OR m.generic_name ILIKE $${paramIdx} OR m.brand_name ILIKE $${paramIdx})`);
-            params.push(term);
-            paramIdx++;
-        }
-        if (query.dosageForm?.trim()) {
-            conditions.push(`m.dosage_form ILIKE $${paramIdx}`);
-            params.push(`%${query.dosageForm.trim()}%`);
-            paramIdx++;
-        }
-        if (query.stockStatus === 'IN_STOCK') {
-            conditions.push('ib.quantity > 0');
-        }
-        else if (query.stockStatus === 'LOW_STOCK') {
-            conditions.push('ib.quantity > 0 AND ib.quantity <= ib.reorder_level');
-        }
-        else if (query.stockStatus === 'OUT_OF_STOCK') {
-            conditions.push('ib.quantity = 0');
-        }
-        else if (query.stockStatus === 'EXPIRED') {
-            conditions.push('ib.expiry_date < CURRENT_DATE');
-        }
-        if (query.expiryStatus === 'VALID') {
-            conditions.push('(ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)');
-        }
-        else if (query.expiryStatus === 'EXPIRING_30') {
-            conditions.push("ib.expiry_date >= CURRENT_DATE AND ib.expiry_date <= CURRENT_DATE + INTERVAL '30 days'");
-        }
-        else if (query.expiryStatus === 'EXPIRING_60') {
-            conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '30 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '60 days'");
-        }
-        else if (query.expiryStatus === 'EXPIRING_90') {
-            conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '60 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '90 days'");
-        }
-        else if (query.expiryStatus === 'EXPIRED') {
-            conditions.push('ib.expiry_date < CURRENT_DATE');
-        }
-        const whereClause = `WHERE ${conditions.join(' AND ')}`;
-        let orderBy = 'ib.expiry_date ASC NULLS LAST, ib.inventory_id ASC';
-        if (query.sortBy === 'quantity') {
-            orderBy = `ib.quantity ${query.sortOrder || 'DESC'}`;
-        }
-        else if (query.sortBy === 'name') {
-            orderBy = `m.medicine_name ${query.sortOrder || 'ASC'}`;
-        }
-        else if (query.sortBy === 'unit_price') {
-            orderBy = `ib.unit_price ${query.sortOrder || 'ASC'}`;
-        }
-        else if (query.sortBy === 'created_at') {
-            orderBy = `ib.inventory_id ${query.sortOrder || 'DESC'}`;
-        }
-        const countRes = await this.db.query(`SELECT COUNT(*) 
+    else if (newQty <= Number(batch.reorder_level)) {
+        await client.query(`INSERT INTO public.notifications 
+            (pharmacy_id, pharmacy_user_id, notification_type, title, message)
+           VALUES ($1, $2, 'LOW_STOCK', $3, $4)`, [
+            pharmacyId,
+            pharmacyUserId,
+            `Low Stock Warning: ${batch.medicine_name}`,
+            `Batch ${batch.batch_number} of ${batch.medicine_name} is low on stock (${newQty} remaining, threshold: ${batch.reorder_level}).`,
+        ]);
+    }
+    return {
+        batch: updatedBatchRes.rows[0],
+        transaction: txRes.rows[0],
+    };
+});
+return {
+    success: true,
+    message: `Stock adjusted successfully (${adjustmentType}).`,
+    data: result,
+};
+async;
+getBatches(pharmacyId, number, query, QueryInventoryDto);
+Promise < ApiResponse > {
+    const: page = Math.max(1, Number(query.page) || 1),
+    const: limit = Math.max(1, Math.min(100, Number(query.limit) || 10)),
+    const: offset = (page - 1) * limit,
+    const: conditions, string, []:  = ['ib.pharmacy_id = $1'],
+    const: params, any, []:  = [pharmacyId],
+    let, paramIdx = 2,
+    if(query) { }, : .search?.trim()
+};
+{
+    const term = `%${query.search.trim()}%`;
+    conditions.push(`(ib.batch_number ILIKE $${paramIdx} OR m.medicine_name ILIKE $${paramIdx} OR m.generic_name ILIKE $${paramIdx} OR m.brand_name ILIKE $${paramIdx})`);
+    params.push(term);
+    paramIdx++;
+}
+if (query.dosageForm?.trim()) {
+    conditions.push(`m.dosage_form ILIKE $${paramIdx}`);
+    params.push(`%${query.dosageForm.trim()}%`);
+    paramIdx++;
+}
+if (query.stockStatus === 'IN_STOCK') {
+    conditions.push('ib.quantity > 0');
+}
+else if (query.stockStatus === 'LOW_STOCK') {
+    conditions.push('ib.quantity > 0 AND ib.quantity <= ib.reorder_level');
+}
+else if (query.stockStatus === 'OUT_OF_STOCK') {
+    conditions.push('ib.quantity = 0');
+}
+else if (query.stockStatus === 'EXPIRED') {
+    conditions.push('ib.expiry_date < CURRENT_DATE');
+}
+if (query.expiryStatus === 'VALID') {
+    conditions.push('(ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)');
+}
+else if (query.expiryStatus === 'EXPIRING_30') {
+    conditions.push("ib.expiry_date >= CURRENT_DATE AND ib.expiry_date <= CURRENT_DATE + INTERVAL '30 days'");
+}
+else if (query.expiryStatus === 'EXPIRING_60') {
+    conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '30 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '60 days'");
+}
+else if (query.expiryStatus === 'EXPIRING_90') {
+    conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '60 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '90 days'");
+}
+else if (query.expiryStatus === 'EXPIRED') {
+    conditions.push('ib.expiry_date < CURRENT_DATE');
+}
+const whereClause = `WHERE ${conditions.join(' AND ')}`;
+let orderBy = 'ib.expiry_date ASC NULLS LAST, ib.inventory_id ASC';
+if (query.sortBy === 'quantity') {
+    orderBy = `ib.quantity ${query.sortOrder || 'DESC'}`;
+}
+else if (query.sortBy === 'name') {
+    orderBy = `m.medicine_name ${query.sortOrder || 'ASC'}`;
+}
+else if (query.sortBy === 'unit_price') {
+    orderBy = `ib.unit_price ${query.sortOrder || 'ASC'}`;
+}
+else if (query.sortBy === 'created_at') {
+    orderBy = `ib.inventory_id ${query.sortOrder || 'DESC'}`;
+}
+const countRes = await this.db.query(`SELECT COUNT(*) 
        FROM public.inventory_batches ib
        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
        ${whereClause}`, params);
-        const total = Number(countRes.rows[0].count);
-        const listRes = await this.db.query(`SELECT 
+const total = Number(countRes.rows[0].count);
+const listRes = await this.db.query(`SELECT 
         ib.inventory_id,
         ib.pharmacy_id,
         ib.medicine_id,
@@ -821,22 +1670,23 @@ let InventoryService = InventoryService_1 = class InventoryService {
        ${whereClause}
        ORDER BY ${orderBy}
        LIMIT $${paramIdx} OFFSET $${paramIdx + 1}`, [...params, limit, offset]);
-        return {
-            success: true,
-            message: 'Inventory batches retrieved successfully.',
-            data: {
-                batches: listRes.rows,
-                pagination: {
-                    total,
-                    page,
-                    limit,
-                    totalPages: Math.ceil(total / limit),
-                },
-            },
-        };
-    }
-    async getBatchDetails(pharmacyId, inventoryId) {
-        const batchRes = await this.db.query(`SELECT 
+return {
+    success: true,
+    message: 'Inventory batches retrieved successfully.',
+    data: {
+        batches: listRes.rows,
+        pagination: {
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit),
+        },
+    },
+};
+async;
+getBatchDetails(pharmacyId, number, inventoryId, number);
+Promise < ApiResponse > {
+    const: batchRes = await this.db.query(`SELECT 
         ib.inventory_id,
         ib.pharmacy_id,
         ib.medicine_id,
@@ -864,11 +1714,13 @@ let InventoryService = InventoryService_1 = class InventoryService {
         (ib.quantity * COALESCE(ib.selling_price, ib.unit_price)) AS batch_valuation
        FROM public.inventory_batches ib
        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
-       WHERE ib.inventory_id = $1 AND ib.pharmacy_id = $2`, [inventoryId, pharmacyId]);
-        if (batchRes.rows.length === 0) {
-            throw new NotFoundException(`Batch with ID ${inventoryId} not found.`);
-        }
-        const txRes = await this.db.query(`SELECT 
+       WHERE ib.inventory_id = $1 AND ib.pharmacy_id = $2`, [inventoryId, pharmacyId]),
+    if(batchRes) { }, : .rows.length === 0
+};
+{
+    throw new NotFoundException(`Batch with ID ${inventoryId} not found.`);
+}
+const txRes = await this.db.query(`SELECT 
         it.transaction_id,
         it.transaction_type,
         it.quantity,
@@ -882,94 +1734,98 @@ let InventoryService = InventoryService_1 = class InventoryService {
        LEFT JOIN public.pharmacy_users pu ON pu.pharmacy_user_id = it.pharmacy_user_id
        WHERE it.inventory_id = $1
        ORDER BY it.transaction_id DESC`, [inventoryId]);
-        return {
-            success: true,
-            message: 'Batch details retrieved successfully.',
-            data: {
-                batch: batchRes.rows[0],
-                transactions: txRes.rows,
-            },
-        };
-    }
-    async updateBatch(pharmacyId, inventoryId, dto) {
-        const check = await this.db.query(`SELECT inventory_id, medicine_id, status, quantity
-       FROM public.inventory_batches WHERE inventory_id = $1 AND pharmacy_id = $2`, [inventoryId, pharmacyId]);
-        if (check.rows.length === 0) {
-            throw new NotFoundException(`Batch with ID ${inventoryId} not found.`);
-        }
-        const batch = check.rows[0];
-        const updates = [];
-        const params = [];
-        let paramIdx = 1;
-        if (dto.batchNumber !== undefined) {
-            const clash = await this.db.query(`SELECT 1 FROM public.inventory_batches
+return {
+    success: true,
+    message: 'Batch details retrieved successfully.',
+    data: {
+        batch: batchRes.rows[0],
+        transactions: txRes.rows,
+    },
+};
+async;
+updateBatch(pharmacyId, number, inventoryId, number, dto, UpdateBatchDto);
+Promise < ApiResponse > {
+    const: check = await this.db.query(`SELECT inventory_id, medicine_id, status, quantity
+       FROM public.inventory_batches WHERE inventory_id = $1 AND pharmacy_id = $2`, [inventoryId, pharmacyId]),
+    if(check) { }, : .rows.length === 0
+};
+{
+    throw new NotFoundException(`Batch with ID ${inventoryId} not found.`);
+}
+const batch = check.rows[0];
+const updates = [];
+const params = [];
+let paramIdx = 1;
+if (dto.batchNumber !== undefined) {
+    const clash = await this.db.query(`SELECT 1 FROM public.inventory_batches
          WHERE pharmacy_id = $1 AND medicine_id = $2 AND inventory_id <> $3
            AND LOWER(batch_number) = LOWER($4)
          LIMIT 1`, [pharmacyId, batch.medicine_id, inventoryId, dto.batchNumber]);
-            if (clash.rows.length > 0) {
-                throw new ConflictException(`Another batch of this medicine already uses number "${dto.batchNumber}".`);
-            }
-            updates.push(`batch_number = $${paramIdx++}`);
-            params.push(dto.batchNumber);
+    if (clash.rows.length > 0) {
+        throw new ConflictException(`Another batch of this medicine already uses number "${dto.batchNumber}".`);
+    }
+    updates.push(`batch_number = $${paramIdx++}`);
+    params.push(dto.batchNumber);
+}
+if (dto.expiryDate !== undefined) {
+    const parsed = new Date(`${dto.expiryDate}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dto.expiryDate) {
+        throw new BadRequestException('Expiry date must be a real calendar date.');
+    }
+    updates.push(`expiry_date = $${paramIdx++}`);
+    params.push(dto.expiryDate);
+    if (dto.status === undefined) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (dto.expiryDate < today && batch.status === 'ACTIVE') {
+            updates.push(`status = 'EXPIRED'`);
         }
-        if (dto.expiryDate !== undefined) {
-            const parsed = new Date(`${dto.expiryDate}T00:00:00Z`);
-            if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dto.expiryDate) {
-                throw new BadRequestException('Expiry date must be a real calendar date.');
-            }
-            updates.push(`expiry_date = $${paramIdx++}`);
-            params.push(dto.expiryDate);
-            if (dto.status === undefined) {
-                const today = new Date().toISOString().slice(0, 10);
-                if (dto.expiryDate < today && batch.status === 'ACTIVE') {
-                    updates.push(`status = 'EXPIRED'`);
-                }
-                else if (dto.expiryDate >= today && batch.status === 'EXPIRED' && Number(batch.quantity) > 0) {
-                    updates.push(`status = 'ACTIVE'`);
-                }
-            }
+        else if (dto.expiryDate >= today && batch.status === 'EXPIRED' && Number(batch.quantity) > 0) {
+            updates.push(`status = 'ACTIVE'`);
         }
-        if (dto.purchasePrice !== undefined) {
-            updates.push(`purchase_price = $${paramIdx++}`);
-            params.push(dto.purchasePrice);
-        }
-        if (dto.sellingPrice !== undefined) {
-            updates.push(`selling_price = $${paramIdx++}`);
-            params.push(dto.sellingPrice);
-            updates.push(`unit_price = $${paramIdx++}`);
-            params.push(dto.sellingPrice);
-        }
-        else if (dto.unitPrice !== undefined) {
-            updates.push(`unit_price = $${paramIdx++}`);
-            params.push(dto.unitPrice);
-            updates.push(`selling_price = $${paramIdx++}`);
-            params.push(dto.unitPrice);
-        }
-        if (dto.reorderLevel !== undefined) {
-            updates.push(`reorder_level = $${paramIdx++}`);
-            params.push(dto.reorderLevel);
-        }
-        if (dto.status !== undefined) {
-            updates.push(`status = $${paramIdx++}`);
-            params.push(dto.status);
-        }
-        if (updates.length === 0) {
-            throw new BadRequestException('No fields provided to update.');
-        }
-        updates.push('updated_at = CURRENT_TIMESTAMP');
-        params.push(inventoryId, pharmacyId);
-        const res = await this.db.query(`UPDATE public.inventory_batches 
+    }
+}
+if (dto.purchasePrice !== undefined) {
+    updates.push(`purchase_price = $${paramIdx++}`);
+    params.push(dto.purchasePrice);
+}
+if (dto.sellingPrice !== undefined) {
+    updates.push(`selling_price = $${paramIdx++}`);
+    params.push(dto.sellingPrice);
+    updates.push(`unit_price = $${paramIdx++}`);
+    params.push(dto.sellingPrice);
+}
+else if (dto.unitPrice !== undefined) {
+    updates.push(`unit_price = $${paramIdx++}`);
+    params.push(dto.unitPrice);
+    updates.push(`selling_price = $${paramIdx++}`);
+    params.push(dto.unitPrice);
+}
+if (dto.reorderLevel !== undefined) {
+    updates.push(`reorder_level = $${paramIdx++}`);
+    params.push(dto.reorderLevel);
+}
+if (dto.status !== undefined) {
+    updates.push(`status = $${paramIdx++}`);
+    params.push(dto.status);
+}
+if (updates.length === 0) {
+    throw new BadRequestException('No fields provided to update.');
+}
+updates.push('updated_at = CURRENT_TIMESTAMP');
+params.push(inventoryId, pharmacyId);
+const res = await this.db.query(`UPDATE public.inventory_batches 
        SET ${updates.join(', ')} 
        WHERE inventory_id = $${paramIdx} AND pharmacy_id = $${paramIdx + 1} 
        RETURNING inventory_id, batch_number, quantity, unit_price, purchase_price, selling_price, to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date, reorder_level, status, updated_at`, params);
-        return {
-            success: true,
-            message: 'Batch updated successfully.',
-            data: res.rows[0],
-        };
-    }
-    async getAlerts(pharmacyId) {
-        const lowStock = await this.db.query(`SELECT 
+return {
+    success: true,
+    message: 'Batch updated successfully.',
+    data: res.rows[0],
+};
+async;
+getAlerts(pharmacyId, number);
+Promise < ApiResponse > {
+    const: lowStock = await this.db.query(`SELECT 
         ib.inventory_id,
         ib.batch_number,
         ib.quantity,
@@ -981,8 +1837,8 @@ let InventoryService = InventoryService_1 = class InventoryService {
        FROM public.inventory_batches ib
        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
        WHERE ib.pharmacy_id = $1 AND ib.quantity > 0 AND ib.quantity <= ib.reorder_level AND (ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)
-       ORDER BY ib.quantity ASC`, [pharmacyId]);
-        const outOfStock = await this.db.query(`SELECT 
+       ORDER BY ib.quantity ASC`, [pharmacyId]),
+    const: outOfStock = await this.db.query(`SELECT 
         ib.inventory_id,
         ib.batch_number,
         ib.quantity,
@@ -992,8 +1848,8 @@ let InventoryService = InventoryService_1 = class InventoryService {
        FROM public.inventory_batches ib
        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
        WHERE ib.pharmacy_id = $1 AND ib.quantity = 0
-       ORDER BY m.medicine_name ASC`, [pharmacyId]);
-        const expired = await this.db.query(`SELECT 
+       ORDER BY m.medicine_name ASC`, [pharmacyId]),
+    const: expired = await this.db.query(`SELECT 
         ib.inventory_id,
         ib.batch_number,
         ib.quantity,
@@ -1005,8 +1861,8 @@ let InventoryService = InventoryService_1 = class InventoryService {
        FROM public.inventory_batches ib
        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
        WHERE ib.pharmacy_id = $1 AND ib.expiry_date < CURRENT_DATE
-       ORDER BY ib.expiry_date ASC`, [pharmacyId]);
-        const nearExpiry = await this.db.query(`SELECT 
+       ORDER BY ib.expiry_date ASC`, [pharmacyId]),
+    const: nearExpiry = await this.db.query(`SELECT 
         ib.inventory_id,
         ib.batch_number,
         ib.quantity,
@@ -1023,157 +1879,178 @@ let InventoryService = InventoryService_1 = class InventoryService {
        FROM public.inventory_batches ib
        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
        WHERE ib.pharmacy_id = $1 AND ib.quantity > 0 AND ib.expiry_date >= CURRENT_DATE AND ib.expiry_date <= CURRENT_DATE + INTERVAL '90 days'
-       ORDER BY ib.expiry_date ASC`, [pharmacyId]);
-        return {
-            success: true,
-            message: 'Inventory alerts and warnings retrieved successfully.',
-            data: {
-                summary: {
-                    lowStockCount: lowStock.rows.length,
-                    outOfStockCount: outOfStock.rows.length,
-                    expiredCount: expired.rows.length,
-                    nearExpiryCount: nearExpiry.rows.length,
-                },
-                lowStockItems: lowStock.rows,
-                outOfStockItems: outOfStock.rows,
-                expiredBatches: expired.rows,
-                nearExpiryBatches: nearExpiry.rows,
+       ORDER BY ib.expiry_date ASC`, [pharmacyId]),
+    return: {
+        success: true,
+        message: 'Inventory alerts and warnings retrieved successfully.',
+        data: {
+            summary: {
+                lowStockCount: lowStock.rows.length,
+                outOfStockCount: outOfStock.rows.length,
+                expiredCount: expired.rows.length,
+                nearExpiryCount: nearExpiry.rows.length,
             },
-        };
+            lowStockItems: lowStock.rows,
+            outOfStockItems: outOfStock.rows,
+            expiredBatches: expired.rows,
+            nearExpiryBatches: nearExpiry.rows,
+        },
     }
-    async getNotifications(pharmacyId, query) {
-        const page = Math.max(1, Number(query.page) || 1);
-        const limit = Math.max(1, Math.min(100, Number(query.limit) || 10));
-        const offset = (page - 1) * limit;
-        const conditions = ['pharmacy_id = $1'];
-        const params = [pharmacyId];
-        if (query.unreadOnly) {
-            conditions.push('is_read = false');
-        }
-        const whereClause = `WHERE ${conditions.join(' AND ')}`;
-        const unreadRes = await this.db.query('SELECT COUNT(*) FROM public.notifications WHERE pharmacy_id = $1 AND is_read = false', [pharmacyId]);
-        const unreadCount = Number(unreadRes.rows[0].count);
-        const countRes = await this.db.query(`SELECT COUNT(*) FROM public.notifications ${whereClause}`, params);
-        const total = Number(countRes.rows[0].count);
-        const listRes = await this.db.query(`SELECT notification_id, notification_type, title, message, is_read, created_at, read_at 
+};
+async;
+getNotifications(pharmacyId, number, query, { page: number, limit: number, unreadOnly: boolean });
+Promise < ApiResponse > {
+    const: page = Math.max(1, Number(query.page) || 1),
+    const: limit = Math.max(1, Math.min(100, Number(query.limit) || 10)),
+    const: offset = (page - 1) * limit,
+    const: conditions, string, []:  = ['pharmacy_id = $1'],
+    const: params, any, []:  = [pharmacyId],
+    if(query) { }, : .unreadOnly
+};
+{
+    conditions.push('is_read = false');
+}
+const whereClause = `WHERE ${conditions.join(' AND ')}`;
+const unreadRes = await this.db.query('SELECT COUNT(*) FROM public.notifications WHERE pharmacy_id = $1 AND is_read = false', [pharmacyId]);
+const unreadCount = Number(unreadRes.rows[0].count);
+const countRes = await this.db.query(`SELECT COUNT(*) FROM public.notifications ${whereClause}`, params);
+const total = Number(countRes.rows[0].count);
+const listRes = await this.db.query(`SELECT notification_id, notification_type, title, message, is_read, created_at, read_at 
        FROM public.notifications 
        ${whereClause} 
        ORDER BY notification_id DESC 
        LIMIT $2 OFFSET $3`, [pharmacyId, limit, offset]);
-        return {
-            success: true,
-            message: 'Notifications retrieved successfully.',
-            data: {
-                notifications: listRes.rows,
-                unreadCount,
-                pagination: {
-                    total,
-                    page,
-                    limit,
-                    totalPages: Math.ceil(total / limit),
-                },
-            },
-        };
-    }
-    async markNotificationRead(pharmacyId, notificationId) {
-        const res = await this.db.query(`UPDATE public.notifications 
+return {
+    success: true,
+    message: 'Notifications retrieved successfully.',
+    data: {
+        notifications: listRes.rows,
+        unreadCount,
+        pagination: {
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit),
+        },
+    },
+};
+async;
+markNotificationRead(pharmacyId, number, notificationId, number);
+Promise < ApiResponse > {
+    const: res = await this.db.query(`UPDATE public.notifications 
        SET is_read = true, read_at = CURRENT_TIMESTAMP 
        WHERE notification_id = $1 AND pharmacy_id = $2 
-       RETURNING notification_id, is_read, read_at`, [notificationId, pharmacyId]);
-        if (res.rows.length === 0) {
-            throw new NotFoundException('Notification not found.');
-        }
-        return {
-            success: true,
-            message: 'Notification marked as read.',
-            data: res.rows[0],
-        };
-    }
-    async scanAndGenerateAlerts(pharmacyId) {
-        const alerts = await this.getAlerts(pharmacyId);
-        const { lowStockItems, expiredBatches, nearExpiryBatches } = alerts.data;
-        let createdCount = 0;
-        for (const item of lowStockItems) {
-            const existing = await this.db.query(`SELECT notification_id FROM public.notifications 
+       RETURNING notification_id, is_read, read_at`, [notificationId, pharmacyId]),
+    if(res) { }, : .rows.length === 0
+};
+{
+    throw new NotFoundException('Notification not found.');
+}
+return {
+    success: true,
+    message: 'Notification marked as read.',
+    data: res.rows[0],
+};
+async;
+scanAndGenerateAlerts(pharmacyId, number);
+Promise < ApiResponse > {
+    const: alerts = await this.getAlerts(pharmacyId),
+    const: { lowStockItems, expiredBatches, nearExpiryBatches } = alerts.data,
+    let, createdCount = 0,
+    for(, item, of, lowStockItems) {
+        const existing = await this.db.query(`SELECT notification_id FROM public.notifications 
          WHERE pharmacy_id = $1 AND notification_type = 'LOW_STOCK' AND title LIKE $2 AND created_at >= CURRENT_DATE LIMIT 1`, [pharmacyId, `%${item.batch_number}%`]);
-            if (existing.rows.length === 0) {
-                await this.db.query(`INSERT INTO public.notifications (pharmacy_id, notification_type, title, message)
+        if (existing.rows.length === 0) {
+            await this.db.query(`INSERT INTO public.notifications (pharmacy_id, notification_type, title, message)
            VALUES ($1, 'LOW_STOCK', $2, $3)`, [
-                    pharmacyId,
-                    `Low Stock: ${item.medicine_name} (${item.batch_number})`,
-                    `Medicine ${item.medicine_name} batch ${item.batch_number} has ${item.quantity} units remaining (reorder level: ${item.reorder_level}).`,
-                ]);
-                createdCount++;
-            }
+                pharmacyId,
+                `Low Stock: ${item.medicine_name} (${item.batch_number})`,
+                `Medicine ${item.medicine_name} batch ${item.batch_number} has ${item.quantity} units remaining (reorder level: ${item.reorder_level}).`,
+            ]);
+            createdCount++;
         }
-        for (const item of nearExpiryBatches.filter((b) => b.urgency_tier === '30_DAYS')) {
-            const existing = await this.db.query(`SELECT notification_id FROM public.notifications 
+    },
+    for(, item, of, nearExpiryBatches) { }, : .filter((b) => b.urgency_tier === '30_DAYS')
+};
+{
+    const existing = await this.db.query(`SELECT notification_id FROM public.notifications 
          WHERE pharmacy_id = $1 AND notification_type = 'EXPIRY_REMINDER' AND title LIKE $2 AND created_at >= CURRENT_DATE LIMIT 1`, [pharmacyId, `%${item.batch_number}%`]);
-            if (existing.rows.length === 0) {
-                await this.db.query(`INSERT INTO public.notifications (pharmacy_id, notification_type, title, message)
+    if (existing.rows.length === 0) {
+        await this.db.query(`INSERT INTO public.notifications (pharmacy_id, notification_type, title, message)
            VALUES ($1, 'EXPIRY_REMINDER', $2, $3)`, [
-                    pharmacyId,
-                    `Expiring Soon: ${item.medicine_name} (${item.batch_number})`,
-                    `Batch ${item.batch_number} of ${item.medicine_name} expires on ${item.expiry_date} (${item.days_until_expiry} days remaining).`,
-                ]);
-                createdCount++;
-            }
-        }
-        for (const item of expiredBatches) {
-            const existing = await this.db.query(`SELECT notification_id FROM public.notifications 
-         WHERE pharmacy_id = $1 AND notification_type = 'EXPIRY_REMINDER' AND title LIKE $2 AND created_at >= CURRENT_DATE LIMIT 1`, [pharmacyId, `%${item.batch_number}%`]);
-            if (existing.rows.length === 0) {
-                await this.db.query(`INSERT INTO public.notifications (pharmacy_id, notification_type, title, message)
-           VALUES ($1, 'EXPIRY_REMINDER', $2, $3)`, [
-                    pharmacyId,
-                    `Expired Stock: ${item.medicine_name} (${item.batch_number})`,
-                    `Batch ${item.batch_number} of ${item.medicine_name} has expired on ${item.expiry_date}. Must be removed from dispensing.`,
-                ]);
-                createdCount++;
-            }
-        }
-        return {
-            success: true,
-            message: `Inventory alert scan completed. ${createdCount} new notifications generated.`,
-            data: {
-                newNotificationsCreated: createdCount,
-            },
-        };
+            pharmacyId,
+            `Expiring Soon: ${item.medicine_name} (${item.batch_number})`,
+            `Batch ${item.batch_number} of ${item.medicine_name} expires on ${item.expiry_date} (${item.days_until_expiry} days remaining).`,
+        ]);
+        createdCount++;
     }
-    async getTransactions(pharmacyId, query) {
-        const page = Math.max(1, Number(query.page) || 1);
-        const limit = Math.max(1, Math.min(100, Number(query.limit) || 10));
-        const offset = (page - 1) * limit;
-        const conditions = ['it.pharmacy_id = $1'];
-        const params = [pharmacyId];
-        let paramIdx = 2;
-        if (query.inventoryId) {
-            conditions.push(`it.inventory_id = $${paramIdx++}`);
-            params.push(query.inventoryId);
-        }
-        if (query.medicineId) {
-            conditions.push(`ib.medicine_id = $${paramIdx++}`);
-            params.push(query.medicineId);
-        }
-        if (query.transactionType?.trim()) {
-            conditions.push(`it.transaction_type ILIKE $${paramIdx++}`);
-            params.push(`%${query.transactionType.trim()}%`);
-        }
-        if (query.startDate?.trim()) {
-            conditions.push(`it.created_at >= $${paramIdx++}`);
-            params.push(`${query.startDate.trim()} 00:00:00`);
-        }
-        if (query.endDate?.trim()) {
-            conditions.push(`it.created_at <= $${paramIdx++}`);
-            params.push(`${query.endDate.trim()} 23:59:59`);
-        }
-        const whereClause = `WHERE ${conditions.join(' AND ')}`;
-        const countRes = await this.db.query(`SELECT COUNT(*) 
+}
+for (const item of expiredBatches) {
+    const existing = await this.db.query(`SELECT notification_id FROM public.notifications 
+         WHERE pharmacy_id = $1 AND notification_type = 'EXPIRY_REMINDER' AND title LIKE $2 AND created_at >= CURRENT_DATE LIMIT 1`, [pharmacyId, `%${item.batch_number}%`]);
+    if (existing.rows.length === 0) {
+        await this.db.query(`INSERT INTO public.notifications (pharmacy_id, notification_type, title, message)
+           VALUES ($1, 'EXPIRY_REMINDER', $2, $3)`, [
+            pharmacyId,
+            `Expired Stock: ${item.medicine_name} (${item.batch_number})`,
+            `Batch ${item.batch_number} of ${item.medicine_name} has expired on ${item.expiry_date}. Must be removed from dispensing.`,
+        ]);
+        createdCount++;
+    }
+}
+return {
+    success: true,
+    message: `Inventory alert scan completed. ${createdCount} new notifications generated.`,
+    data: {
+        newNotificationsCreated: createdCount,
+    },
+};
+async;
+getTransactions(pharmacyId, number, query, {
+    inventoryId: number,
+    medicineId: number,
+    transactionType: string,
+    startDate: string,
+    endDate: string,
+    page: number,
+    limit: number
+});
+Promise < ApiResponse > {
+    const: page = Math.max(1, Number(query.page) || 1),
+    const: limit = Math.max(1, Math.min(100, Number(query.limit) || 10)),
+    const: offset = (page - 1) * limit,
+    const: conditions, string, []:  = ['it.pharmacy_id = $1'],
+    const: params, any, []:  = [pharmacyId],
+    let, paramIdx = 2,
+    if(query) { }, : .inventoryId
+};
+{
+    conditions.push(`it.inventory_id = $${paramIdx++}`);
+    params.push(query.inventoryId);
+}
+if (query.medicineId) {
+    conditions.push(`ib.medicine_id = $${paramIdx++}`);
+    params.push(query.medicineId);
+}
+if (query.transactionType?.trim()) {
+    conditions.push(`it.transaction_type ILIKE $${paramIdx++}`);
+    params.push(`%${query.transactionType.trim()}%`);
+}
+if (query.startDate?.trim()) {
+    conditions.push(`it.created_at >= $${paramIdx++}`);
+    params.push(`${query.startDate.trim()} 00:00:00`);
+}
+if (query.endDate?.trim()) {
+    conditions.push(`it.created_at <= $${paramIdx++}`);
+    params.push(`${query.endDate.trim()} 23:59:59`);
+}
+const whereClause = `WHERE ${conditions.join(' AND ')}`;
+const countRes = await this.db.query(`SELECT COUNT(*) 
        FROM public.inventory_transactions it
        JOIN public.inventory_batches ib ON ib.inventory_id = it.inventory_id
        ${whereClause}`, params);
-        const total = Number(countRes.rows[0].count);
-        const listRes = await this.db.query(`SELECT 
+const total = Number(countRes.rows[0].count);
+const listRes = await this.db.query(`SELECT 
         it.transaction_id,
         it.inventory_id,
         it.pharmacy_id,
@@ -1198,38 +2075,42 @@ let InventoryService = InventoryService_1 = class InventoryService {
        ${whereClause}
        ORDER BY it.transaction_id DESC
        LIMIT $${paramIdx} OFFSET $${paramIdx + 1}`, [...params, limit, offset]);
-        return {
-            success: true,
-            message: 'Inventory transaction history retrieved successfully.',
-            data: {
-                transactions: listRes.rows,
-                pagination: {
-                    total,
-                    page,
-                    limit,
-                    totalPages: Math.ceil(total / limit),
-                },
-            },
-        };
+return {
+    success: true,
+    message: 'Inventory transaction history retrieved successfully.',
+    data: {
+        transactions: listRes.rows,
+        pagination: {
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit),
+        },
+    },
+};
+async;
+generateReport(pharmacyId, number, query, QueryReportDto);
+Promise < { response: ApiResponse, csvString: string } > {
+    const: { reportType, startDate, endDate, medicineId, batchNumber, transactionType } = query,
+    let, items: any[] = [],
+    let, summary: (Record) = {},
+    switch(reportType) {
+    },
+    case: 'CURRENT_STOCK'
+};
+{
+    const conditions = ['ib.pharmacy_id = $1'];
+    const params = [pharmacyId];
+    let pIdx = 2;
+    if (medicineId) {
+        conditions.push(`ib.medicine_id = $${pIdx++}`);
+        params.push(medicineId);
     }
-    async generateReport(pharmacyId, query) {
-        const { reportType, startDate, endDate, medicineId, batchNumber, transactionType } = query;
-        let items = [];
-        let summary = {};
-        switch (reportType) {
-            case 'CURRENT_STOCK': {
-                const conditions = ['ib.pharmacy_id = $1'];
-                const params = [pharmacyId];
-                let pIdx = 2;
-                if (medicineId) {
-                    conditions.push(`ib.medicine_id = $${pIdx++}`);
-                    params.push(medicineId);
-                }
-                if (batchNumber?.trim()) {
-                    conditions.push(`ib.batch_number ILIKE $${pIdx++}`);
-                    params.push(`%${batchNumber.trim()}%`);
-                }
-                const res = await this.db.query(`SELECT 
+    if (batchNumber?.trim()) {
+        conditions.push(`ib.batch_number ILIKE $${pIdx++}`);
+        params.push(`%${batchNumber.trim()}%`);
+    }
+    const res = await this.db.query(`SELECT 
             ib.inventory_id,
             m.medicine_name,
             m.generic_name,
@@ -1246,33 +2127,34 @@ let InventoryService = InventoryService_1 = class InventoryService {
            JOIN public.medicines m ON m.medicine_id = ib.medicine_id
            WHERE ${conditions.join(' AND ')}
            ORDER BY m.medicine_name ASC, ib.expiry_date ASC`, params);
-                items = res.rows;
-                const totalQty = items.reduce((s, r) => s + Number(r.quantity), 0);
-                const totalVal = items.reduce((s, r) => s + Number(r.total_value), 0);
-                summary = {
-                    totalBatches: items.length,
-                    totalQuantity: totalQty,
-                    totalValuation: Number(totalVal.toFixed(2)),
-                };
-                break;
-            }
-            case 'STOCK_IN': {
-                const conditions = ["it.pharmacy_id = $1 AND it.transaction_type = 'STOCK_IN'"];
-                const params = [pharmacyId];
-                let pIdx = 2;
-                if (startDate?.trim()) {
-                    conditions.push(`it.created_at >= $${pIdx++}`);
-                    params.push(`${startDate.trim()} 00:00:00`);
-                }
-                if (endDate?.trim()) {
-                    conditions.push(`it.created_at <= $${pIdx++}`);
-                    params.push(`${endDate.trim()} 23:59:59`);
-                }
-                if (medicineId) {
-                    conditions.push(`ib.medicine_id = $${pIdx++}`);
-                    params.push(medicineId);
-                }
-                const res = await this.db.query(`SELECT 
+    items = res.rows;
+    const totalQty = items.reduce((s, r) => s + Number(r.quantity), 0);
+    const totalVal = items.reduce((s, r) => s + Number(r.total_value), 0);
+    summary = {
+        totalBatches: items.length,
+        totalQuantity: totalQty,
+        totalValuation: Number(totalVal.toFixed(2)),
+    };
+    break;
+}
+'STOCK_IN';
+{
+    const conditions = ["it.pharmacy_id = $1 AND it.transaction_type = 'STOCK_IN'"];
+    const params = [pharmacyId];
+    let pIdx = 2;
+    if (startDate?.trim()) {
+        conditions.push(`it.created_at >= $${pIdx++}`);
+        params.push(`${startDate.trim()} 00:00:00`);
+    }
+    if (endDate?.trim()) {
+        conditions.push(`it.created_at <= $${pIdx++}`);
+        params.push(`${endDate.trim()} 23:59:59`);
+    }
+    if (medicineId) {
+        conditions.push(`ib.medicine_id = $${pIdx++}`);
+        params.push(medicineId);
+    }
+    const res = await this.db.query(`SELECT 
             it.transaction_id,
             m.medicine_name,
             ib.batch_number,
@@ -1289,26 +2171,27 @@ let InventoryService = InventoryService_1 = class InventoryService {
            LEFT JOIN public.pharmacy_users pu ON pu.pharmacy_user_id = it.pharmacy_user_id
            WHERE ${conditions.join(' AND ')}
            ORDER BY it.transaction_id DESC`, params);
-                items = res.rows;
-                const totalQty = items.reduce((s, r) => s + Number(r.quantity_received), 0);
-                summary = { totalStockInOperations: items.length, totalQuantityReceived: totalQty };
-                break;
-            }
-            case 'STOCK_OUT': {
-                const conditions = [
-                    "it.pharmacy_id = $1 AND (it.transaction_type LIKE 'ADJUSTMENT_DECREASE%' OR it.transaction_type LIKE 'ADJUSTMENT_DAMAGED%' OR it.transaction_type LIKE 'ADJUSTMENT_EXPIRED%' OR it.transaction_type LIKE 'ADJUSTMENT_LOST%' OR it.transaction_type = 'STOCK_OUT')",
-                ];
-                const params = [pharmacyId];
-                let pIdx = 2;
-                if (startDate?.trim()) {
-                    conditions.push(`it.created_at >= $${pIdx++}`);
-                    params.push(`${startDate.trim()} 00:00:00`);
-                }
-                if (endDate?.trim()) {
-                    conditions.push(`it.created_at <= $${pIdx++}`);
-                    params.push(`${endDate.trim()} 23:59:59`);
-                }
-                const res = await this.db.query(`SELECT 
+    items = res.rows;
+    const totalQty = items.reduce((s, r) => s + Number(r.quantity_received), 0);
+    summary = { totalStockInOperations: items.length, totalQuantityReceived: totalQty };
+    break;
+}
+'STOCK_OUT';
+{
+    const conditions = [
+        "it.pharmacy_id = $1 AND (it.transaction_type LIKE 'ADJUSTMENT_DECREASE%' OR it.transaction_type LIKE 'ADJUSTMENT_DAMAGED%' OR it.transaction_type LIKE 'ADJUSTMENT_EXPIRED%' OR it.transaction_type LIKE 'ADJUSTMENT_LOST%' OR it.transaction_type = 'STOCK_OUT')",
+    ];
+    const params = [pharmacyId];
+    let pIdx = 2;
+    if (startDate?.trim()) {
+        conditions.push(`it.created_at >= $${pIdx++}`);
+        params.push(`${startDate.trim()} 00:00:00`);
+    }
+    if (endDate?.trim()) {
+        conditions.push(`it.created_at <= $${pIdx++}`);
+        params.push(`${endDate.trim()} 23:59:59`);
+    }
+    const res = await this.db.query(`SELECT 
             it.transaction_id,
             it.transaction_type,
             m.medicine_name,
@@ -1324,13 +2207,14 @@ let InventoryService = InventoryService_1 = class InventoryService {
            LEFT JOIN public.pharmacy_users pu ON pu.pharmacy_user_id = it.pharmacy_user_id
            WHERE ${conditions.join(' AND ')}
            ORDER BY it.transaction_id DESC`, params);
-                items = res.rows;
-                const totalQty = items.reduce((s, r) => s + Number(r.quantity_out), 0);
-                summary = { totalStockOutOperations: items.length, totalQuantityOut: totalQty };
-                break;
-            }
-            case 'LOW_STOCK': {
-                const res = await this.db.query(`SELECT 
+    items = res.rows;
+    const totalQty = items.reduce((s, r) => s + Number(r.quantity_out), 0);
+    summary = { totalStockOutOperations: items.length, totalQuantityOut: totalQty };
+    break;
+}
+'LOW_STOCK';
+{
+    const res = await this.db.query(`SELECT 
             ib.inventory_id,
             m.medicine_name,
             m.strength,
@@ -1344,12 +2228,13 @@ let InventoryService = InventoryService_1 = class InventoryService {
            JOIN public.medicines m ON m.medicine_id = ib.medicine_id
            WHERE ib.pharmacy_id = $1 AND ib.quantity <= ib.reorder_level
            ORDER BY ib.quantity ASC`, [pharmacyId]);
-                items = res.rows;
-                summary = { lowStockBatchesCount: items.length };
-                break;
-            }
-            case 'EXPIRED': {
-                const res = await this.db.query(`SELECT 
+    items = res.rows;
+    summary = { lowStockBatchesCount: items.length };
+    break;
+}
+'EXPIRED';
+{
+    const res = await this.db.query(`SELECT 
             ib.inventory_id,
             m.medicine_name,
             m.strength,
@@ -1363,16 +2248,17 @@ let InventoryService = InventoryService_1 = class InventoryService {
            JOIN public.medicines m ON m.medicine_id = ib.medicine_id
            WHERE ib.pharmacy_id = $1 AND ib.expiry_date < CURRENT_DATE
            ORDER BY ib.expiry_date ASC`, [pharmacyId]);
-                items = res.rows;
-                const totalLost = items.reduce((s, r) => s + Number(r.lost_valuation), 0);
-                summary = {
-                    totalExpiredBatches: items.length,
-                    totalLostValuation: Number(totalLost.toFixed(2)),
-                };
-                break;
-            }
-            case 'NEAR_EXPIRY': {
-                const res = await this.db.query(`SELECT 
+    items = res.rows;
+    const totalLost = items.reduce((s, r) => s + Number(r.lost_valuation), 0);
+    summary = {
+        totalExpiredBatches: items.length,
+        totalLostValuation: Number(totalLost.toFixed(2)),
+    };
+    break;
+}
+'NEAR_EXPIRY';
+{
+    const res = await this.db.query(`SELECT 
             ib.inventory_id,
             m.medicine_name,
             m.strength,
@@ -1386,31 +2272,32 @@ let InventoryService = InventoryService_1 = class InventoryService {
            JOIN public.medicines m ON m.medicine_id = ib.medicine_id
            WHERE ib.pharmacy_id = $1 AND ib.quantity > 0 AND ib.expiry_date >= CURRENT_DATE AND ib.expiry_date <= CURRENT_DATE + INTERVAL '90 days'
            ORDER BY ib.expiry_date ASC`, [pharmacyId]);
-                items = res.rows;
-                const totalRisk = items.reduce((s, r) => s + Number(r.potential_risk_valuation), 0);
-                summary = {
-                    totalNearExpiryBatches: items.length,
-                    totalAtRiskValuation: Number(totalRisk.toFixed(2)),
-                };
-                break;
-            }
-            case 'ADJUSTMENT': {
-                const conditions = ["it.pharmacy_id = $1 AND it.transaction_type LIKE 'ADJUSTMENT%'"];
-                const params = [pharmacyId];
-                let pIdx = 2;
-                if (startDate?.trim()) {
-                    conditions.push(`it.created_at >= $${pIdx++}`);
-                    params.push(`${startDate.trim()} 00:00:00`);
-                }
-                if (endDate?.trim()) {
-                    conditions.push(`it.created_at <= $${pIdx++}`);
-                    params.push(`${endDate.trim()} 23:59:59`);
-                }
-                if (transactionType?.trim()) {
-                    conditions.push(`it.transaction_type ILIKE $${pIdx++}`);
-                    params.push(`%${transactionType.trim()}%`);
-                }
-                const res = await this.db.query(`SELECT 
+    items = res.rows;
+    const totalRisk = items.reduce((s, r) => s + Number(r.potential_risk_valuation), 0);
+    summary = {
+        totalNearExpiryBatches: items.length,
+        totalAtRiskValuation: Number(totalRisk.toFixed(2)),
+    };
+    break;
+}
+'ADJUSTMENT';
+{
+    const conditions = ["it.pharmacy_id = $1 AND it.transaction_type LIKE 'ADJUSTMENT%'"];
+    const params = [pharmacyId];
+    let pIdx = 2;
+    if (startDate?.trim()) {
+        conditions.push(`it.created_at >= $${pIdx++}`);
+        params.push(`${startDate.trim()} 00:00:00`);
+    }
+    if (endDate?.trim()) {
+        conditions.push(`it.created_at <= $${pIdx++}`);
+        params.push(`${endDate.trim()} 23:59:59`);
+    }
+    if (transactionType?.trim()) {
+        conditions.push(`it.transaction_type ILIKE $${pIdx++}`);
+        params.push(`%${transactionType.trim()}%`);
+    }
+    const res = await this.db.query(`SELECT 
             it.transaction_id,
             it.transaction_type,
             m.medicine_name,
@@ -1428,12 +2315,13 @@ let InventoryService = InventoryService_1 = class InventoryService {
            LEFT JOIN public.pharmacy_users pu ON pu.pharmacy_user_id = it.pharmacy_user_id
            WHERE ${conditions.join(' AND ')}
            ORDER BY it.transaction_id DESC`, params);
-                items = res.rows;
-                summary = { totalAdjustments: items.length };
-                break;
-            }
-            case 'VALUATION': {
-                const res = await this.db.query(`SELECT 
+    items = res.rows;
+    summary = { totalAdjustments: items.length };
+    break;
+}
+'VALUATION';
+{
+    const res = await this.db.query(`SELECT 
             m.medicine_id,
             m.medicine_name,
             m.strength,
@@ -1447,201 +2335,213 @@ let InventoryService = InventoryService_1 = class InventoryService {
            WHERE ib.pharmacy_id = $1 AND ib.quantity > 0
            GROUP BY m.medicine_id
            ORDER BY total_valuation DESC`, [pharmacyId]);
-                items = res.rows;
-                const grandTotalVal = items.reduce((s, r) => s + Number(r.total_valuation), 0);
-                const grandTotalQty = items.reduce((s, r) => s + Number(r.total_quantity), 0);
-                summary = {
-                    totalMedicinesStocked: items.length,
-                    grandTotalQuantity: grandTotalQty,
-                    grandTotalValuation: Number(grandTotalVal.toFixed(2)),
-                };
-                break;
-            }
-            default:
-                throw new BadRequestException(`Unknown report type: ${reportType}`);
-        }
-        let csvString;
-        if (query.exportFormat === 'csv') {
-            csvString = jsonToCsv(items);
-        }
-        return {
-            response: {
-                success: true,
-                message: `${reportType} report generated successfully.`,
-                data: {
-                    reportType,
-                    generatedAt: new Date().toISOString(),
-                    filters: {
-                        startDate: startDate || null,
-                        endDate: endDate || null,
-                        medicineId: medicineId || null,
-                        batchNumber: batchNumber || null,
-                        transactionType: transactionType || null,
-                    },
-                    summary,
-                    items,
-                },
+    items = res.rows;
+    const grandTotalVal = items.reduce((s, r) => s + Number(r.total_valuation), 0);
+    const grandTotalQty = items.reduce((s, r) => s + Number(r.total_quantity), 0);
+    summary = {
+        totalMedicinesStocked: items.length,
+        grandTotalQuantity: grandTotalQty,
+        grandTotalValuation: Number(grandTotalVal.toFixed(2)),
+    };
+    break;
+}
+throw new BadRequestException(`Unknown report type: ${reportType}`);
+let csvString;
+if (query.exportFormat === 'csv') {
+    csvString = jsonToCsv(items);
+}
+return {
+    response: {
+        success: true,
+        message: `${reportType} report generated successfully.`,
+        data: {
+            reportType,
+            generatedAt: new Date().toISOString(),
+            filters: {
+                startDate: startDate || null,
+                endDate: endDate || null,
+                medicineId: medicineId || null,
+                batchNumber: batchNumber || null,
+                transactionType: transactionType || null,
             },
-            csvString,
-        };
+            summary,
+            items,
+        },
+    },
+    csvString,
+};
+downloadImportTemplate(format, 'csv' | 'xlsx');
+{
+    buffer: Buffer;
+    contentType: string;
+    filename: string;
+}
+{
+    const buffer = generateTemplate(format);
+    const contentType = format === 'csv'
+        ? 'text/csv'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const filename = `inventory-import-template.${format}`;
+    return { buffer, contentType, filename };
+}
+async;
+previewBulkImport(pharmacyId, number, fileBuffer, Buffer);
+Promise < ApiResponse > {
+    const: batchRes = await this.db.query('SELECT batch_number FROM public.inventory_batches WHERE pharmacy_id = $1', [pharmacyId]),
+    const: existingBatches = new Set(batchRes.rows.map((r) => String(r.batch_number).toUpperCase())),
+    const: preview = parseAndValidateFile(fileBuffer, existingBatches),
+    return: {
+        success: true,
+        message: 'Bulk inventory file parsed and validated.',
+        data: preview,
     }
-    downloadImportTemplate(format) {
-        const buffer = generateTemplate(format);
-        const contentType = format === 'csv'
-            ? 'text/csv'
-            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-        const filename = `inventory-import-template.${format}`;
-        return { buffer, contentType, filename };
-    }
-    async previewBulkImport(pharmacyId, fileBuffer) {
-        const batchRes = await this.db.query('SELECT batch_number FROM public.inventory_batches WHERE pharmacy_id = $1', [pharmacyId]);
-        const existingBatches = new Set(batchRes.rows.map((r) => String(r.batch_number).toUpperCase()));
-        const preview = parseAndValidateFile(fileBuffer, existingBatches);
-        return {
-            success: true,
-            message: 'Bulk inventory file parsed and validated.',
-            data: preview,
-        };
-    }
-    async importBulkInventory(pharmacyId, fileBuffer, userEmail) {
-        const batchRes = await this.db.query('SELECT batch_number FROM public.inventory_batches WHERE pharmacy_id = $1', [pharmacyId]);
-        const existingBatches = new Set(batchRes.rows.map((r) => String(r.batch_number).toUpperCase()));
-        const validation = parseAndValidateFile(fileBuffer, existingBatches);
-        if (validation.validRows === 0) {
-            throw new BadRequestException({
-                success: false,
-                message: 'No valid rows found to import.',
-                errors: validation.preview.filter((r) => !r.isValid).map((r) => ({
-                    row: r.rowNumber,
-                    errors: r.errors,
-                })),
-            });
-        }
-        const pharmacyUserId = await this.getPharmacyUserId(pharmacyId, userEmail);
-        const importResults = await this.db.transaction(async (client) => {
-            let importedCount = 0;
-            const importedBatches = [];
-            for (const row of validation.preview) {
-                if (!row.isValid)
-                    continue;
-                let medicineId;
-                const medRes = await client.query(`SELECT medicine_id FROM public.medicines
+};
+async;
+importBulkInventory(pharmacyId, number, fileBuffer, Buffer, userEmail ?  : ActorRef);
+Promise < ApiResponse > {
+    const: batchRes = await this.db.query('SELECT batch_number FROM public.inventory_batches WHERE pharmacy_id = $1', [pharmacyId]),
+    const: existingBatches = new Set(batchRes.rows.map((r) => String(r.batch_number).toUpperCase())),
+    const: validation = parseAndValidateFile(fileBuffer, existingBatches),
+    if(validation) { }, : .validRows === 0
+};
+{
+    throw new BadRequestException({
+        success: false,
+        message: 'No valid rows found to import.',
+        errors: validation.preview.filter((r) => !r.isValid).map((r) => ({
+            row: r.rowNumber,
+            errors: r.errors,
+        })),
+    });
+}
+const pharmacyUserId = await this.getPharmacyUserId(pharmacyId, userEmail);
+const importResults = await this.db.transaction(async (client) => {
+    let importedCount = 0;
+    const importedBatches = [];
+    for (const row of validation.preview) {
+        if (!row.isValid)
+            continue;
+        let medicineId;
+        const medRes = await client.query(`SELECT medicine_id FROM public.medicines
            WHERE (pharmacy_id = $1 OR pharmacy_id IS NULL)
              AND LOWER(medicine_name) = $2
              AND ($3::TEXT IS NULL OR LOWER(COALESCE(strength, '')) = LOWER($3))
            ORDER BY (pharmacy_id IS NOT NULL) DESC, medicine_id ASC
            LIMIT 1`, [pharmacyId, row.medicineName.trim().toLowerCase(), row.strength?.trim() || null]);
-                if (medRes.rows.length > 0) {
-                    medicineId = Number(medRes.rows[0].medicine_id);
-                }
-                else {
-                    const insertMed = await client.query(`INSERT INTO public.medicines 
+        if (medRes.rows.length > 0) {
+            medicineId = Number(medRes.rows[0].medicine_id);
+        }
+        else {
+            const insertMed = await client.query(`INSERT INTO public.medicines 
               (pharmacy_id, medicine_name, generic_name, brand_name, strength, dosage_form, description, requires_prescription)
              VALUES ($1, $2, $3, $4, $5, $6, $7, false)
              RETURNING medicine_id`, [
-                        pharmacyId,
-                        row.medicineName.trim(),
-                        row.genericName || row.medicineName.trim(),
-                        row.brandName || null,
-                        row.strength || null,
-                        row.dosageForm || 'Tablet',
-                        `Auto-registered via bulk inventory import for pharmacy ${pharmacyId}`,
-                    ]);
-                    medicineId = Number(insertMed.rows[0].medicine_id);
-                }
-                if (row.packagingUnit && row.unitsPerPackage && row.unitsPerPackage > 0) {
-                    await client.query(`INSERT INTO public.medicine_packaging 
+                pharmacyId,
+                row.medicineName.trim(),
+                row.genericName || row.medicineName.trim(),
+                row.brandName || null,
+                row.strength || null,
+                row.dosageForm || 'Tablet',
+                `Auto-registered via bulk inventory import for pharmacy ${pharmacyId}`,
+            ]);
+            medicineId = Number(insertMed.rows[0].medicine_id);
+        }
+        if (row.packagingUnit && row.unitsPerPackage && row.unitsPerPackage > 0) {
+            await client.query(`INSERT INTO public.medicine_packaging 
               (medicine_id, package_name, package_unit, units_per_package, price_per_package, is_default)
              VALUES ($1, $2, $3, $4, $5, true)
              ON CONFLICT (medicine_id, package_name) DO UPDATE 
              SET units_per_package = EXCLUDED.units_per_package,
                  package_unit = EXCLUDED.package_unit`, [
-                        medicineId,
-                        `${row.packagingUnit} of ${row.unitsPerPackage}`,
-                        row.packagingUnit,
-                        row.unitsPerPackage,
-                        row.sellingPrice * row.unitsPerPackage,
-                    ]);
-                }
-                const batchInsert = await client.query(`INSERT INTO public.inventory_batches 
+                medicineId,
+                `${row.packagingUnit} of ${row.unitsPerPackage}`,
+                row.packagingUnit,
+                row.unitsPerPackage,
+                row.sellingPrice * row.unitsPerPackage,
+            ]);
+        }
+        const batchInsert = await client.query(`INSERT INTO public.inventory_batches 
             (pharmacy_id, medicine_id, batch_number, quantity, unit_price, purchase_price, selling_price, expiry_date, reorder_level, last_restocked_at, status)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 10, CURRENT_TIMESTAMP, 'ACTIVE')
            RETURNING inventory_id, batch_number, quantity, unit_price, purchase_price, selling_price, to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date`, [
-                    pharmacyId,
-                    medicineId,
-                    row.batchNumber.trim(),
-                    row.quantity,
-                    row.sellingPrice,
-                    row.purchasePrice,
-                    row.sellingPrice,
-                    row.expiryDate,
-                ]);
-                const batch = batchInsert.rows[0];
-                await client.query(`INSERT INTO public.inventory_transactions 
+            pharmacyId,
+            medicineId,
+            row.batchNumber.trim(),
+            row.quantity,
+            row.sellingPrice,
+            row.purchasePrice,
+            row.sellingPrice,
+            row.expiryDate,
+        ]);
+        const batch = batchInsert.rows[0];
+        await client.query(`INSERT INTO public.inventory_transactions 
             (inventory_id, pharmacy_id, pharmacy_user_id, transaction_type, quantity, previous_quantity, new_quantity, reason, notes)
            VALUES ($1, $2, $3, 'STOCK_IN', $4, 0, $4, 'Bulk inventory import', $5)`, [batch.inventory_id, pharmacyId, pharmacyUserId, row.quantity, `Imported batch ${row.batchNumber}`]);
-                importedCount++;
-                importedBatches.push(batch);
-            }
-            return {
-                importedCount,
-                importedBatches,
-            };
-        });
-        return {
-            success: true,
-            message: `Successfully imported ${importResults.importedCount} inventory batch record(s).`,
-            data: {
-                totalRows: validation.totalRows,
-                importedCount: importResults.importedCount,
-                skippedInvalidCount: validation.invalidRows,
-                errors: validation.preview.filter((r) => !r.isValid).map((r) => ({
-                    row: r.rowNumber,
-                    batchNumber: r.batchNumber,
-                    errors: r.errors,
-                })),
-                importedBatches: importResults.importedBatches,
-            },
-        };
+        importedCount++;
+        importedBatches.push(batch);
     }
-    async exportInventory(pharmacyId, query, format) {
-        const pharmRes = await this.db.query('SELECT pharmacy_name, tin, email, phone_number, location_address FROM public.pharmacies WHERE pharmacy_id = $1', [pharmacyId]);
-        const pharmacy = pharmRes.rows[0] || { pharmacy_name: 'PharmTrack Partner Pharmacy' };
-        const conditions = ['ib.pharmacy_id = $1'];
-        const params = [pharmacyId];
-        let paramIdx = 2;
-        if (query.search?.trim()) {
-            const term = `%${query.search.trim()}%`;
-            conditions.push(`(ib.batch_number ILIKE $${paramIdx} OR m.medicine_name ILIKE $${paramIdx} OR m.generic_name ILIKE $${paramIdx} OR m.brand_name ILIKE $${paramIdx})`);
-            params.push(term);
-            paramIdx++;
-        }
-        if (query.expiryStatus === 'EXPIRED') {
-            conditions.push('ib.expiry_date < CURRENT_DATE');
-        }
-        else if (query.expiryStatus === 'EXPIRING_30') {
-            conditions.push("ib.expiry_date >= CURRENT_DATE AND ib.expiry_date <= CURRENT_DATE + INTERVAL '30 days'");
-        }
-        else if (query.expiryStatus === 'EXPIRING_60') {
-            conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '30 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '60 days'");
-        }
-        else if (query.expiryStatus === 'EXPIRING_90') {
-            conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '60 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '90 days'");
-        }
-        else if (query.expiryStatus === 'VALID') {
-            conditions.push('(ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)');
-        }
-        if (query.stockStatus === 'IN_STOCK') {
-            conditions.push('ib.quantity > 0');
-        }
-        else if (query.stockStatus === 'LOW_STOCK') {
-            conditions.push('ib.quantity > 0 AND ib.quantity <= ib.reorder_level');
-        }
-        else if (query.stockStatus === 'OUT_OF_STOCK') {
-            conditions.push('ib.quantity = 0');
-        }
-        const whereClause = `WHERE ${conditions.join(' AND ')}`;
-        const itemsRes = await this.db.query(`SELECT 
+    return {
+        importedCount,
+        importedBatches,
+    };
+});
+return {
+    success: true,
+    message: `Successfully imported ${importResults.importedCount} inventory batch record(s).`,
+    data: {
+        totalRows: validation.totalRows,
+        importedCount: importResults.importedCount,
+        skippedInvalidCount: validation.invalidRows,
+        errors: validation.preview.filter((r) => !r.isValid).map((r) => ({
+            row: r.rowNumber,
+            batchNumber: r.batchNumber,
+            errors: r.errors,
+        })),
+        importedBatches: importResults.importedBatches,
+    },
+};
+async;
+exportInventory(pharmacyId, number, query, QueryInventoryDto, format, 'csv' | 'xlsx' | 'pdf' | 'docx');
+Promise < { buffer: Buffer, contentType: string, filename: string } > {
+    const: pharmRes = await this.db.query('SELECT pharmacy_name, tin, email, phone_number, location_address FROM public.pharmacies WHERE pharmacy_id = $1', [pharmacyId]),
+    const: pharmacy = pharmRes.rows[0] || { pharmacy_name: 'PharmTrack Partner Pharmacy' },
+    const: conditions, string, []:  = ['ib.pharmacy_id = $1'],
+    const: params, any, []:  = [pharmacyId],
+    let, paramIdx = 2,
+    if(query) { }, : .search?.trim()
+};
+{
+    const term = `%${query.search.trim()}%`;
+    conditions.push(`(ib.batch_number ILIKE $${paramIdx} OR m.medicine_name ILIKE $${paramIdx} OR m.generic_name ILIKE $${paramIdx} OR m.brand_name ILIKE $${paramIdx})`);
+    params.push(term);
+    paramIdx++;
+}
+if (query.expiryStatus === 'EXPIRED') {
+    conditions.push('ib.expiry_date < CURRENT_DATE');
+}
+else if (query.expiryStatus === 'EXPIRING_30') {
+    conditions.push("ib.expiry_date >= CURRENT_DATE AND ib.expiry_date <= CURRENT_DATE + INTERVAL '30 days'");
+}
+else if (query.expiryStatus === 'EXPIRING_60') {
+    conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '30 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '60 days'");
+}
+else if (query.expiryStatus === 'EXPIRING_90') {
+    conditions.push("ib.expiry_date > CURRENT_DATE + INTERVAL '60 days' AND ib.expiry_date <= CURRENT_DATE + INTERVAL '90 days'");
+}
+else if (query.expiryStatus === 'VALID') {
+    conditions.push('(ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)');
+}
+if (query.stockStatus === 'IN_STOCK') {
+    conditions.push('ib.quantity > 0');
+}
+else if (query.stockStatus === 'LOW_STOCK') {
+    conditions.push('ib.quantity > 0 AND ib.quantity <= ib.reorder_level');
+}
+else if (query.stockStatus === 'OUT_OF_STOCK') {
+    conditions.push('ib.quantity = 0');
+}
+const whereClause = `WHERE ${conditions.join(' AND ')}`;
+const itemsRes = await this.db.query(`SELECT 
         m.medicine_name,
         m.generic_name,
         m.brand_name,
@@ -1658,84 +2558,90 @@ let InventoryService = InventoryService_1 = class InventoryService {
        JOIN public.medicines m ON m.medicine_id = ib.medicine_id
        ${whereClause}
        ORDER BY ib.expiry_date ASC NULLS LAST, m.medicine_name ASC`, params);
-        const items = itemsRes.rows.map((r) => ({
-            medicineName: r.medicine_name,
-            genericName: r.generic_name,
-            brandName: r.brand_name,
-            strength: r.strength,
-            dosageForm: r.dosage_form,
-            batchNumber: r.batch_number,
-            quantityAvailable: Number(r.quantity_available),
-            purchasePrice: Number(r.purchase_price ?? 0),
-            sellingPrice: Number(r.selling_price ?? 0),
-            reorderLevel: Number(r.reorder_level),
-            expiryDate: r.expiry_date || 'N/A',
-            status: r.status,
-        }));
-        const meta = {
-            pharmacyName: pharmacy.pharmacy_name,
-            tin: pharmacy.tin,
-            email: pharmacy.email,
-            phoneNumber: pharmacy.phone_number,
-            generatedAt: new Date().toLocaleString(),
-            filterSummary: query.search ? `Search: "${query.search}"` : undefined,
-        };
-        const timestamp = Date.now();
-        if (format === 'csv') {
-            const buffer = InventoryExporter.toCsv(items);
-            return {
-                buffer,
-                contentType: 'text/csv',
-                filename: `inventory-export-${timestamp}.csv`,
-            };
-        }
-        if (format === 'xlsx') {
-            const buffer = InventoryExporter.toExcel(items, meta);
-            return {
-                buffer,
-                contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                filename: `inventory-export-${timestamp}.xlsx`,
-            };
-        }
-        if (format === 'pdf') {
-            const buffer = await InventoryExporter.toPdf(items, meta);
-            return {
-                buffer,
-                contentType: 'application/pdf',
-                filename: `inventory-export-${timestamp}.pdf`,
-            };
-        }
-        if (format === 'docx') {
-            const buffer = await InventoryExporter.toWord(items, meta);
-            return {
-                buffer,
-                contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                filename: `inventory-export-${timestamp}.docx`,
-            };
-        }
-        throw new BadRequestException(`Unsupported export format: ${format}`);
-    }
-    async getPackaging(medicineId) {
-        const medCheck = await this.db.query('SELECT medicine_id FROM public.medicines WHERE medicine_id = $1', [medicineId]);
-        if (medCheck.rows.length === 0) {
-            throw new NotFoundException(`Medicine with ID ${medicineId} not found.`);
-        }
-        const res = await this.db.query(`SELECT packaging_id, medicine_id, package_name, package_unit, units_per_package, price_per_package, is_default, created_at
+const items = itemsRes.rows.map((r) => ({
+    medicineName: r.medicine_name,
+    genericName: r.generic_name,
+    brandName: r.brand_name,
+    strength: r.strength,
+    dosageForm: r.dosage_form,
+    batchNumber: r.batch_number,
+    quantityAvailable: Number(r.quantity_available),
+    purchasePrice: Number(r.purchase_price ?? 0),
+    sellingPrice: Number(r.selling_price ?? 0),
+    reorderLevel: Number(r.reorder_level),
+    expiryDate: r.expiry_date || 'N/A',
+    status: r.status,
+}));
+const meta = {
+    pharmacyName: pharmacy.pharmacy_name,
+    tin: pharmacy.tin,
+    email: pharmacy.email,
+    phoneNumber: pharmacy.phone_number,
+    generatedAt: new Date().toLocaleString(),
+    filterSummary: query.search ? `Search: "${query.search}"` : undefined,
+};
+const timestamp = Date.now();
+if (format === 'csv') {
+    const buffer = InventoryExporter.toCsv(items);
+    return {
+        buffer,
+        contentType: 'text/csv',
+        filename: `inventory-export-${timestamp}.csv`,
+    };
+}
+if (format === 'xlsx') {
+    const buffer = InventoryExporter.toExcel(items, meta);
+    return {
+        buffer,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        filename: `inventory-export-${timestamp}.xlsx`,
+    };
+}
+if (format === 'pdf') {
+    const buffer = await InventoryExporter.toPdf(items, meta);
+    return {
+        buffer,
+        contentType: 'application/pdf',
+        filename: `inventory-export-${timestamp}.pdf`,
+    };
+}
+if (format === 'docx') {
+    const buffer = await InventoryExporter.toWord(items, meta);
+    return {
+        buffer,
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        filename: `inventory-export-${timestamp}.docx`,
+    };
+}
+throw new BadRequestException(`Unsupported export format: ${format}`);
+async;
+getPackaging(medicineId, number);
+Promise < ApiResponse > {
+    const: medCheck = await this.db.query('SELECT medicine_id FROM public.medicines WHERE medicine_id = $1', [medicineId]),
+    if(medCheck) { }, : .rows.length === 0
+};
+{
+    throw new NotFoundException(`Medicine with ID ${medicineId} not found.`);
+}
+const res = await this.db.query(`SELECT packaging_id, medicine_id, package_name, package_unit, units_per_package, price_per_package, is_default, created_at
        FROM public.medicine_packaging 
        WHERE medicine_id = $1 
        ORDER BY is_default DESC, units_per_package ASC`, [medicineId]);
-        return {
-            success: true,
-            message: 'Packaging configurations retrieved successfully.',
-            data: res.rows,
-        };
-    }
-    async createPackaging(medicineId, dto) {
-        const medCheck = await this.db.query('SELECT medicine_id, medicine_name FROM public.medicines WHERE medicine_id = $1', [medicineId]);
-        if (medCheck.rows.length === 0) {
-            throw new NotFoundException(`Medicine with ID ${medicineId} not found.`);
-        }
-        const res = await this.db.query(`INSERT INTO public.medicine_packaging 
+return {
+    success: true,
+    message: 'Packaging configurations retrieved successfully.',
+    data: res.rows,
+};
+async;
+createPackaging(medicineId, number, dto, CreatePackagingDto);
+Promise < ApiResponse > {
+    const: medCheck = await this.db.query('SELECT medicine_id, medicine_name FROM public.medicines WHERE medicine_id = $1', [medicineId]),
+    if(medCheck) { }, : .rows.length === 0
+};
+{
+    throw new NotFoundException(`Medicine with ID ${medicineId} not found.`);
+}
+const res = await this.db.query(`INSERT INTO public.medicine_packaging 
         (medicine_id, package_name, package_unit, units_per_package, price_per_package, is_default)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (medicine_id, package_name) DO UPDATE 
@@ -1745,33 +2651,29 @@ let InventoryService = InventoryService_1 = class InventoryService {
            is_default = EXCLUDED.is_default,
            updated_at = CURRENT_TIMESTAMP
        RETURNING packaging_id, medicine_id, package_name, package_unit, units_per_package, price_per_package, is_default`, [
-            medicineId,
-            dto.packageName.trim(),
-            dto.packageUnit,
-            dto.unitsPerPackage,
-            dto.pricePerPackage ?? null,
-            Boolean(dto.isDefault),
-        ]);
-        return {
-            success: true,
-            message: 'Packaging unit configured successfully.',
-            data: res.rows[0],
-        };
-    }
-    async deletePackaging(packagingId) {
-        const res = await this.db.query('DELETE FROM public.medicine_packaging WHERE packaging_id = $1 RETURNING packaging_id', [packagingId]);
-        if (res.rows.length === 0) {
-            throw new NotFoundException(`Packaging configuration with ID ${packagingId} not found.`);
-        }
-        return {
-            success: true,
-            message: 'Packaging unit deleted successfully.',
-        };
-    }
+    medicineId,
+    dto.packageName.trim(),
+    dto.packageUnit,
+    dto.unitsPerPackage,
+    dto.pricePerPackage ?? null,
+    Boolean(dto.isDefault),
+]);
+return {
+    success: true,
+    message: 'Packaging unit configured successfully.',
+    data: res.rows[0],
 };
-InventoryService = InventoryService_1 = __decorate([
-    Injectable(),
-    __metadata("design:paramtypes", [DatabaseService])
-], InventoryService);
-export { InventoryService };
+async;
+deletePackaging(packagingId, number);
+Promise < ApiResponse > {
+    const: res = await this.db.query('DELETE FROM public.medicine_packaging WHERE packaging_id = $1 RETURNING packaging_id', [packagingId]),
+    if(res) { }, : .rows.length === 0
+};
+{
+    throw new NotFoundException(`Packaging configuration with ID ${packagingId} not found.`);
+}
+return {
+    success: true,
+    message: 'Packaging unit deleted successfully.',
+};
 //# sourceMappingURL=inventory.service.js.map

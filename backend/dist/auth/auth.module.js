@@ -9,6 +9,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { GoogleIdTokenVerifier } from './google-id-token.js';
 import { DatabaseModule } from '../database/database.module.js';
 import { MailModule } from '../mail/mail.module.js';
 import { UploadModule } from '../upload/upload.module.js';
@@ -36,7 +37,7 @@ AuthModule = __decorate([
             ]),
         ],
         controllers: [AuthController],
-        providers: [AuthService, JwtAuthGuard, RolesGuard],
+        providers: [AuthService, GoogleIdTokenVerifier, JwtAuthGuard, RolesGuard],
         exports: [AuthService, JwtModule, JwtAuthGuard, RolesGuard],
     })
 ], AuthModule);

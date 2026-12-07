@@ -18,6 +18,8 @@ import { ProfileModule } from './profile/profile.module.js';
 import { FamilyModule } from './family/family.module.js';
 import { MedicineCatalogueModule } from './medicine-catalogue/medicine-catalogue.module.js';
 import { RedisCacheModule } from './cache/cache.module.js';
+import { DirectionsModule } from './directions/directions.module.js';
+import { PublicCatalogueModule } from './public-catalogue/public-catalogue.module.js';
 
 
 
@@ -39,6 +41,8 @@ import { RedisCacheModule } from './cache/cache.module.js';
     InsuranceModule,
     FamilyModule,
     MedicineCatalogueModule,
+    DirectionsModule,
+    PublicCatalogueModule,
   ],
     
   

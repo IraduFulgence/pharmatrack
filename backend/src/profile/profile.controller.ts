@@ -5,7 +5,8 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import type { JwtPayload } from '../common/interfaces/jwt-payload.interface.js';
-import type { UpdateProfileDto } from './dto/update-profile.dto.js';
+// A value import (not `import type`): the validation pipe needs the class to check the body.
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 

@@ -13,6 +13,7 @@ import {
   Res,
   Param,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -30,6 +31,10 @@ import { RegisterPharmacyDto } from './dto/register-pharmacy.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { GoogleLinkDto, GoogleSignInDto } from './dto/google-sign-in.dto.js';
+import { CompletePatientProfileDto } from './dto/complete-patient-profile.dto.js';
+import { RolesGuard } from '../common/guards/roles.guard.js';
+import { Roles } from '../common/decorators/roles.decorator.js';
 import { UploadService } from '../upload/upload.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -156,6 +161,52 @@ export class AuthController {
   @SwaggerResponse({ status: 429, description: 'Too many requests.' })
   async login(@Body() dto: LoginDto): Promise<ApiResponse> {
     return this.authService.login(dto);
+  }
+
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Sign in (or sign up) a patient with a Google ID token',
+    description:
+      'Returns a session like /login. If the email belongs to an existing patient account, returns '
+      + '{ linkRequired: true, linkToken } instead: send it with that account\'s password to /google/link.',
+  })
+  @SwaggerResponse({ status: 200, description: 'Signed in, or a password is needed to connect Google.' })
+  @SwaggerResponse({ status: 401, description: 'The Google token is invalid or expired.' })
+  @SwaggerResponse({ status: 409, description: 'The email belongs to a pharmacy/admin account or another Google account.' })
+  async google(@Body() dto: GoogleSignInDto): Promise<ApiResponse> {
+    return this.authService.googleSignIn(dto.idToken);
+  }
+
+  @Post('google/link')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Connect Google to an existing patient account by entering its password' })
+  @SwaggerResponse({ status: 200, description: 'Google connected; signed in.' })
+  @SwaggerResponse({ status: 401, description: 'Wrong password, or the link token expired.' })
+  async googleLink(@Body() dto: GoogleLinkDto): Promise<ApiResponse> {
+    return this.authService.googleLink(dto.linkToken, dto.password);
+  }
+
+  @Post('complete-profile')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('PATIENT')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Add date of birth, phone, gender and household role to an account created with Google' })
+  @SwaggerResponse({ status: 200, description: 'Profile completed.' })
+  @SwaggerResponse({ status: 400, description: 'Validation failed, under 18, or already complete.' })
+  async completeProfile(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: CompletePatientProfileDto,
+  ): Promise<ApiResponse> {
+    if (user.actedBy) {
+      throw new ForbiddenException('Switch back to your own account to change these details.');
+    }
+    return this.authService.completePatientProfile(Number(user.sub), dto);
   }
 
   @Post('forgot-password')

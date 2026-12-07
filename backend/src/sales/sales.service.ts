@@ -23,6 +23,7 @@ import {
   type Queryable,
 } from '../common/utils/prescription-balance.js';
 import { ageOn } from '../common/utils/age.js';
+import { OWN_COPY_COLUMNS, OWN_COPY_JOIN } from '../common/utils/own-copy-sql.js';
 import { ageLimitProblems } from '../common/utils/age-limits.js';
 import {
   ReceiptData,
@@ -220,13 +221,11 @@ export class SalesService {
 
     // Retrieve matching medicines that have at least one active, non-expired batch with quantity > 0
     const medicinesRes = await this.db.query(
+      // The pharmacy's own catalogue copy (if any) gives the name it uses; safety details come
+      // from the medicine itself.
       `SELECT DISTINCT
         m.medicine_id,
-        m.medicine_name,
-        m.generic_name,
-        m.brand_name,
-        m.strength,
-        m.dosage_form,
+        ${OWN_COPY_COLUMNS},
         m.requires_prescription,
         mc.category_name,
         m.indications,
@@ -234,14 +233,16 @@ export class SalesService {
         m.max_age_years
        FROM public.medicines m
        JOIN public.inventory_batches ib ON ib.medicine_id = m.medicine_id
+       ${OWN_COPY_JOIN('$1')}
        LEFT JOIN public.medicine_categories mc ON mc.category_id = m.category_id
        WHERE ib.pharmacy_id = $1
          AND ib.quantity > 0
          AND (ib.expiry_date IS NULL OR ib.expiry_date >= CURRENT_DATE)
-         AND (m.medicine_name ILIKE $2 OR m.generic_name ILIKE $2 OR m.brand_name ILIKE $2 OR m.strength ILIKE $2
-              OR mc.category_name ILIKE $2
+         AND (COALESCE(oc.medicine_name, m.medicine_name) ILIKE $2 OR COALESCE(oc.generic_name, m.generic_name) ILIKE $2
+              OR COALESCE(oc.brand_name, m.brand_name) ILIKE $2 OR COALESCE(oc.strength, m.strength) ILIKE $2
+              OR m.medicine_name ILIKE $2 OR mc.category_name ILIKE $2
               OR EXISTS (SELECT 1 FROM unnest(m.indications) AS tag WHERE tag ILIKE $2))
-       ORDER BY m.medicine_name ASC
+       ORDER BY medicine_name ASC
        LIMIT 25`,
       [pharmacyId, term],
     );

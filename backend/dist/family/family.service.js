@@ -322,7 +322,12 @@ let FamilyService = class FamilyService {
         const manager = await this.requireManager(managerId);
         const identifier = dto.identifier.trim();
         const res = await this.db.query(`SELECT patient_id, full_name FROM public.patients
+<<<<<<< HEAD
        WHERE password_hash IS NOT NULL AND (phone_number = $1 OR LOWER(email) = LOWER($1))
+=======
+       WHERE (password_hash IS NOT NULL OR google_sub IS NOT NULL)
+         AND (phone_number = $1 OR LOWER(email) = LOWER($1))
+>>>>>>> origin/master
        ORDER BY patient_id LIMIT 1`, [identifier]);
         const invitee = res.rows[0];
         if (!invitee) {

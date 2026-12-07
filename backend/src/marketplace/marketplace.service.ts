@@ -234,6 +234,9 @@ export class MarketplaceService {
           max_age_years,
           dosage_notes,
           (SELECT category_name FROM public.medicine_categories c WHERE c.category_id = medicines.category_id) AS category_name,
+          -- Added by a verified pharmacy and not yet reviewed by an admin: patients see a note.
+          admin_reviewed,
+          (SELECT sp.pharmacy_name FROM public.pharmacies sp WHERE sp.pharmacy_id = medicines.source_pharmacy_id) AS added_by_pharmacy,
           CASE WHEN medicine_image_path IS NOT NULL THEN '/medicines/' || medicine_id || '/image?v=' || LEFT(MD5(medicine_image_path), 8) END AS image_url,
           (
             SELECT MIN(COALESCE(ib.selling_price, ib.unit_price))
@@ -304,6 +307,9 @@ export class MarketplaceService {
           max_age_years,
           dosage_notes,
           (SELECT category_name FROM public.medicine_categories c WHERE c.category_id = medicines.category_id) AS category_name,
+          -- Added by a verified pharmacy and not yet reviewed by an admin: patients see a note.
+          admin_reviewed,
+          (SELECT sp.pharmacy_name FROM public.pharmacies sp WHERE sp.pharmacy_id = medicines.source_pharmacy_id) AS added_by_pharmacy,
           CASE WHEN medicine_image_path IS NOT NULL THEN '/medicines/' || medicine_id || '/image?v=' || LEFT(MD5(medicine_image_path), 8) END AS image_url
         FROM public.medicines
         WHERE medicine_id = $1
@@ -350,6 +356,9 @@ export class MarketplaceService {
           max_age_years,
           dosage_notes,
           (SELECT category_name FROM public.medicine_categories c WHERE c.category_id = medicines.category_id) AS category_name,
+          -- Added by a verified pharmacy and not yet reviewed by an admin: patients see a note.
+          admin_reviewed,
+          (SELECT sp.pharmacy_name FROM public.pharmacies sp WHERE sp.pharmacy_id = medicines.source_pharmacy_id) AS added_by_pharmacy,
           CASE WHEN medicine_image_path IS NOT NULL THEN '/medicines/' || medicine_id || '/image?v=' || LEFT(MD5(medicine_image_path), 8) END AS image_url
         FROM public.medicines
         WHERE medicine_id = $1
@@ -422,6 +431,10 @@ export class MarketplaceService {
       `
         SELECT
           pharmacy_id,
+<<<<<<< HEAD
+=======
+          pharmacy_name,
+>>>>>>> origin/master
           phone_number,
           location_address,
           latitude,
@@ -653,6 +666,7 @@ export class MarketplaceService {
           c.pharmacy_id,
           c.created_at,
           c.updated_at,
+          p.pharmacy_name,
           p.phone_number AS pharmacy_phone,
           p.location_address AS pharmacy_address
         FROM public.marketplace_carts c
@@ -884,6 +898,28 @@ export class MarketplaceService {
   // =========================================================
 
   /**
+   * A Google sign-up that hasn't finished its profile (date of birth, phone, gender, household
+   * role) can't order yet. Other accounts without these (children added by a family manager)
+   * are not affected.
+   */
+  private async assertProfileComplete(patientId: number): Promise<void> {
+    const res = await this.databaseService.query(
+      `SELECT google_sub IS NOT NULL
+              AND (date_of_birth IS NULL OR phone_number IS NULL OR gender IS NULL OR household_role IS NULL)
+              AS incomplete
+       FROM public.patients WHERE patient_id = $1`,
+      [patientId],
+    );
+    if (res.rows[0]?.incomplete) {
+      throw new BadRequestException({
+        success: false,
+        code: 'PROFILE_INCOMPLETE',
+        message: 'Add your date of birth, phone number, gender and household role before ordering.',
+      });
+    }
+  }
+
+  /**
    * Place an order from the patient's single-pharmacy cart.
    *
    * Prices and stock are checked again during checkout.
@@ -969,6 +1005,10 @@ export class MarketplaceService {
     if (prescriptionReference && prescriptionReference.length > 100) {
       throw new BadRequestException('The prescription number cannot exceed 100 characters.');
     }
+
+    // Accounts created with Google start without date of birth, phone, gender and household
+    // role; they are asked for before the first order (age limits need the date of birth).
+    await this.assertProfileComplete(patientId);
 
     // Save the photo first; it is removed again if the order fails.
     const prescriptionImagePath = prescriptionFile

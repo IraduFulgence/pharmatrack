@@ -1,27 +1,40 @@
-import { IsOptional, IsString, IsEmail, Matches, MinLength } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 
 export class UpdateProfileDto {
+  @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   @MinLength(2)
+  @MaxLength(150)
   fullName?: string;
 
+  /** Send an empty string to remove your email (patients only need a phone number). */
+  @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsString()
+  @ValidateIf((o) => o.email !== '')
+  @IsEmail({}, { message: 'Email must be a valid email address.' })
   email?: string;
 
-  // Simple phone regex: + followed by digits, length 7-15
+  @ApiPropertyOptional({ example: '+250788123456' })
   @IsOptional()
-  @Matches(/^\+\d{7,15}$/)
+  @Matches(/^\+[1-9]\d{6,14}$/, {
+    message: 'Phone number must follow international format (e.g., +250788123456).',
+  })
   phoneNumber?: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MinLength(8)
+  @MinLength(8, { message: 'The new password must be at least 8 characters.' })
+  @MaxLength(128)
   password?: string;
 
-  // Avatar will be handled via multipart upload; we accept a URL string for simplicity
+  /** Required when changing the password. */
+  @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  avatarUrl?: string;
+  @MaxLength(128)
+  currentPassword?: string;
 }

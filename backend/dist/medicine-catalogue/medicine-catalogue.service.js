@@ -28,10 +28,20 @@ const MEDICINE_SELECT = `
     to_char(m.created_at, 'YYYY-MM-DD') AS created_at,
     to_char(m.updated_at, 'YYYY-MM-DD') AS updated_at,
     (SELECT COUNT(DISTINCT ib.pharmacy_id)::INTEGER FROM public.inventory_batches ib
+<<<<<<< HEAD
       WHERE ib.medicine_id = m.medicine_id AND ib.quantity > 0) AS pharmacies_stocking
   FROM public.medicines m
   LEFT JOIN public.medicine_categories c ON c.category_id = m.category_id
   LEFT JOIN public.pharmacies ph ON ph.pharmacy_id = m.pharmacy_id
+=======
+      WHERE ib.medicine_id = m.medicine_id AND ib.quantity > 0) AS pharmacies_stocking,
+    -- Global medicines a pharmacy added (synced from its own catalogue) wait for an admin's review.
+    m.admin_reviewed, m.global_medicine_id, src.pharmacy_name AS added_by_pharmacy
+  FROM public.medicines m
+  LEFT JOIN public.medicine_categories c ON c.category_id = m.category_id
+  LEFT JOIN public.pharmacies ph ON ph.pharmacy_id = m.pharmacy_id
+  LEFT JOIN public.pharmacies src ON src.pharmacy_id = m.source_pharmacy_id
+>>>>>>> origin/master
 `;
 const toMedicine = (r) => ({
     ...r,

@@ -17,10 +17,12 @@ if (dotenv && typeof dotenv.config === 'function') {
     dotenv.config({ path: path.resolve(process.cwd(), 'backend', '.env') });
 }
 import { Injectable, Logger, } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import { seedTestPrescriptions } from './seeds/test-prescriptions.js';
 const { Pool } = pg;
+const POOL_MAX = Math.max(1, Number(process.env.DB_POOL_MAX) || 8);
 let DatabaseService = DatabaseService_1 = class DatabaseService {
     logger = new Logger(DatabaseService_1.name);
     pool;
@@ -33,7 +35,7 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
         const poolConfig = process.env.DATABASE_URL
             ? {
                 connectionString: process.env.DATABASE_URL,
-                max: 20,
+                max: POOL_MAX,
                 idleTimeoutMillis: 30000,
                 connectionTimeoutMillis: Number(process.env.DB_TIMEOUT) || 15000,
                 ssl: isSsl ? { rejectUnauthorized: false } : false,
@@ -44,7 +46,7 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
                 user: process.env.DB_USERNAME || 'postgres',
                 password: process.env.DB_PASSWORD || 'postgres',
                 database: process.env.DB_DATABASE || 'pharmatrack_db',
-                max: 20,
+                max: POOL_MAX,
                 idleTimeoutMillis: 30000,
                 connectionTimeoutMillis: Number(process.env.DB_TIMEOUT) || 15000,
                 ssl: isSsl ? { rejectUnauthorized: false } : false,
@@ -59,7 +61,7 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
             const client = await this.pool.connect();
             this.logger.log('Successfully connected to PostgreSQL database.');
             client.release();
-            await this.runMigrations();
+            await this.runMigrationsIfChanged();
             if (process.env.SEED_TEST_PRESCRIPTIONS === 'true') {
                 try {
                     await seedTestPrescriptions(this.pool, this.logger);
@@ -97,6 +99,36 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
         }
         finally {
             client.release();
+        }
+    }
+    async runMigrationsIfChanged() {
+        const fingerprint = createHash('sha256')
+            .update(this.runMigrations.toString())
+            .update(`${process.env.INITIAL_ADMIN_EMAIL || ''}`)
+            .digest('hex');
+        try {
+            const res = await this.pool.query(`SELECT value FROM public.app_schema_state WHERE key = 'migrations'`);
+            if (res.rows[0]?.value === fingerprint) {
+                this.logger.log('Database schema is up to date.');
+                return;
+            }
+        }
+        catch {
+        }
+        if (!(await this.runMigrations()))
+            return;
+        try {
+            await this.pool.query(`
+        CREATE TABLE IF NOT EXISTS public.app_schema_state (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )`);
+            await this.pool.query(`INSERT INTO public.app_schema_state (key, value) VALUES ('migrations', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`, [fingerprint]);
+        }
+        catch (err) {
+            this.logger.warn(`Could not record the schema fingerprint (checks will run again next start): ${err.message}`);
         }
     }
     async runMigrations() {
@@ -204,6 +236,11 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
         END $$;
       `);
             await this.pool.query(`
+        ALTER TABLE public.patients ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_patients_google_sub ON public.patients (google_sub)
+          WHERE google_sub IS NOT NULL;
+      `);
+            await this.pool.query(`
         ALTER TABLE public.patients ALTER COLUMN phone_number DROP NOT NULL;
         CREATE TABLE IF NOT EXISTS public.families (
           family_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -259,6 +296,16 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
         CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_id ON public.medicines (pharmacy_id);
       `);
             await this.pool.query(`
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS global_medicine_id BIGINT
+          REFERENCES public.medicines (medicine_id) ON DELETE SET NULL;
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS source_pharmacy_id BIGINT
+          REFERENCES public.pharmacies (pharmacy_id) ON DELETE SET NULL;
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS admin_reviewed BOOLEAN NOT NULL DEFAULT TRUE;
+        CREATE INDEX IF NOT EXISTS idx_medicines_global_medicine_id ON public.medicines (global_medicine_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_medicines_pharmacy_copy ON public.medicines (pharmacy_id, global_medicine_id)
+          WHERE pharmacy_id IS NOT NULL AND global_medicine_id IS NOT NULL;
+      `);
+            await this.pool.query(`
         CREATE TABLE IF NOT EXISTS public.medicine_categories (
           category_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
           category_name VARCHAR(100) NOT NULL,
@@ -303,6 +350,20 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
           END IF;
         END $$;
       `);
+            await this.pool.query(`
+        DROP INDEX IF EXISTS public.idx_sales_receipt_num;
+        DROP INDEX IF EXISTS public.uq_pharmacy_insurance;
+        DROP INDEX IF EXISTS public.idx_inventory_pharmacy;
+        DROP INDEX IF EXISTS public.idx_inventory_batches_pharmacy;
+
+        CREATE INDEX IF NOT EXISTS idx_prescriptions_patient ON public.prescriptions (patient_id);
+        CREATE INDEX IF NOT EXISTS idx_prescription_items_prescription ON public.prescription_items (prescription_id);
+        CREATE INDEX IF NOT EXISTS idx_marketplace_order_items_medicine ON public.marketplace_order_items (medicine_id);
+        CREATE INDEX IF NOT EXISTS idx_pharmacy_users_pharmacy ON public.pharmacy_users (pharmacy_id);
+        CREATE INDEX IF NOT EXISTS idx_notifications_pharmacy ON public.notifications (pharmacy_id);
+        CREATE INDEX IF NOT EXISTS idx_sales_pharmacy_user ON public.sales (pharmacy_user_id);
+        CREATE INDEX IF NOT EXISTS idx_insurance_claims_sale ON public.insurance_claims (sale_id);
+      `);
             const adminEmail = process.env.INITIAL_ADMIN_EMAIL;
             const adminPassword = process.env.INITIAL_ADMIN_PASSWORD;
             if (adminEmail && adminPassword) {
@@ -314,9 +375,11 @@ let DatabaseService = DatabaseService_1 = class DatabaseService {
                 }
             }
             this.logger.log('Database schema verification and migrations verified successfully.');
+            return true;
         }
         catch (error) {
             this.logger.error('Error running database migrations: ' + error.message);
+            return false;
         }
     }
 };

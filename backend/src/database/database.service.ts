@@ -12,12 +12,20 @@ import {
   OnModuleDestroy,
   Logger,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import type { PoolClient, QueryResult } from 'pg';
 import { seedTestPrescriptions } from './seeds/test-prescriptions.js';
 
 const { Pool } = pg;
+
+/**
+ * Connections each server keeps open at most. The database plan allows only 20 in total (and
+ * reserves some for itself), so one server must not take them all: a second server, a deploy
+ * overlap or a script needs some too. Set DB_POOL_MAX to change it.
+ */
+const POOL_MAX = Math.max(1, Number(process.env.DB_POOL_MAX) || 8);
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
@@ -35,7 +43,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     const poolConfig: pg.PoolConfig = process.env.DATABASE_URL
       ? {
           connectionString: process.env.DATABASE_URL,
-          max: 20,
+          max: POOL_MAX,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis: Number(process.env.DB_TIMEOUT) || 15000,
           ssl: isSsl ? { rejectUnauthorized: false } : false,
@@ -46,7 +54,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
           user: process.env.DB_USERNAME || 'postgres',
           password: process.env.DB_PASSWORD || 'postgres',
           database: process.env.DB_DATABASE || 'pharmatrack_db',
-          max: 20,
+          max: POOL_MAX,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis: Number(process.env.DB_TIMEOUT) || 15000,
           ssl: isSsl ? { rejectUnauthorized: false } : false,
@@ -64,7 +72,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       const client = await this.pool.connect();
       this.logger.log('Successfully connected to PostgreSQL database.');
       client.release();
-      await this.runMigrations();
+      await this.runMigrationsIfChanged();
       // Test data for checking prescription (Rx) verification; off unless asked for.
       if (process.env.SEED_TEST_PRESCRIPTIONS === 'true') {
         try {
@@ -109,7 +117,50 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async runMigrations(): Promise<void> {
+  /**
+   * The start-up schema checks below take a dozen trips to the database. They only need to run
+   * when they (or the initial admin settings) changed since their last successful run, so a
+   * fingerprint of them is stored; when it matches, start-up costs a single quick query.
+   */
+  private async runMigrationsIfChanged(): Promise<void> {
+    const fingerprint = createHash('sha256')
+      .update(this.runMigrations.toString())
+      .update(`${process.env.INITIAL_ADMIN_EMAIL || ''}`)
+      .digest('hex');
+
+    try {
+      const res = await this.pool.query<{ value: string }>(
+        `SELECT value FROM public.app_schema_state WHERE key = 'migrations'`,
+      );
+      if (res.rows[0]?.value === fingerprint) {
+        this.logger.log('Database schema is up to date.');
+        return;
+      }
+    } catch {
+      // First run with this check: the table doesn't exist yet.
+    }
+
+    if (!(await this.runMigrations())) return; // failed: try again on the next start
+
+    try {
+      await this.pool.query(`
+        CREATE TABLE IF NOT EXISTS public.app_schema_state (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )`);
+      await this.pool.query(
+        `INSERT INTO public.app_schema_state (key, value) VALUES ('migrations', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
+        [fingerprint],
+      );
+    } catch (err: any) {
+      this.logger.warn(`Could not record the schema fingerprint (checks will run again next start): ${err.message}`);
+    }
+  }
+
+  /** Brings the schema up to date. Every statement is safe to run again. Returns false on failure. */
+  private async runMigrations(): Promise<boolean> {
     try {
       // ============================================================
       // Migration 001: Patients auth updates and date of birth
@@ -347,6 +398,13 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         END $$;
       `);
 
+      // Patients who sign in with Google: their Google account ID ("sub", never changes).
+      await this.pool.query(`
+        ALTER TABLE public.patients ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_patients_google_sub ON public.patients (google_sub)
+          WHERE google_sub IS NOT NULL;
+      `);
+
       // Families: a family head or spouse manages the members (with full privileges over them).
       // Children and other dependents often have no phone, so patients' phone becomes optional
       // (still unique; self-registration still requires one).
@@ -408,6 +466,21 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
           (LOWER(medicine_name), COALESCE(LOWER(strength), ''), COALESCE(LOWER(dosage_form), ''), COALESCE(LOWER(brand_name), ''))
           WHERE pharmacy_id IS NULL;
         CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_id ON public.medicines (pharmacy_id);
+      `);
+
+      // A pharmacy's own catalogue entry is linked to the global medicine it was synced to
+      // (global_medicine_id). Global medicines added through a pharmacy remember which one
+      // (source_pharmacy_id) and stay "not reviewed" until an admin edits them.
+      // Existing medicines count as reviewed.
+      await this.pool.query(`
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS global_medicine_id BIGINT
+          REFERENCES public.medicines (medicine_id) ON DELETE SET NULL;
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS source_pharmacy_id BIGINT
+          REFERENCES public.pharmacies (pharmacy_id) ON DELETE SET NULL;
+        ALTER TABLE public.medicines ADD COLUMN IF NOT EXISTS admin_reviewed BOOLEAN NOT NULL DEFAULT TRUE;
+        CREATE INDEX IF NOT EXISTS idx_medicines_global_medicine_id ON public.medicines (global_medicine_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_medicines_pharmacy_copy ON public.medicines (pharmacy_id, global_medicine_id)
+          WHERE pharmacy_id IS NOT NULL AND global_medicine_id IS NOT NULL;
       `);
 
       // Medicine categories (e.g. Painkillers), what a medicine treats, who may take it, how.
@@ -709,7 +782,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         ');' +
         'DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = \'uq_pharmacy_insurances\') THEN ALTER TABLE public.pharmacy_insurances ADD CONSTRAINT uq_pharmacy_insurances UNIQUE (pharmacy_id, insurance_id); END IF; END $$;' +
         'CREATE INDEX IF NOT EXISTS idx_pharmacy_insurances_pharmacy ON public.pharmacy_insurances (pharmacy_id);' +
-        'CREATE INDEX IF NOT EXISTS idx_inventory_batches_pharmacy ON public.inventory_batches (pharmacy_id);' +
         'CREATE INDEX IF NOT EXISTS idx_inventory_batches_pharm_med ON public.inventory_batches (pharmacy_id, medicine_id);' +
         'CREATE INDEX IF NOT EXISTS idx_inventory_batches_batch_num ON public.inventory_batches (pharmacy_id, batch_number);' +
         'CREATE INDEX IF NOT EXISTS idx_inventory_tx_pharmacy_id ON public.inventory_transactions (pharmacy_id);'
@@ -787,6 +859,28 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       */
 
       // ============================================================
+      // Index tidy-up (from a database health check, Dec 2026)
+      // ============================================================
+      // Duplicates: each slowed every write for nothing. The uniqueness rules they shadowed stay
+      // (sales_receipt_number_key, uq_pharmacy_insurances), and inventory_batches keeps
+      // (pharmacy_id, medicine_id) and (pharmacy_id, expiry_date), which start with pharmacy_id.
+      // Missing: indexes on foreign keys that frequent queries filter or join on.
+      await this.pool.query(`
+        DROP INDEX IF EXISTS public.idx_sales_receipt_num;
+        DROP INDEX IF EXISTS public.uq_pharmacy_insurance;
+        DROP INDEX IF EXISTS public.idx_inventory_pharmacy;
+        DROP INDEX IF EXISTS public.idx_inventory_batches_pharmacy;
+
+        CREATE INDEX IF NOT EXISTS idx_prescriptions_patient ON public.prescriptions (patient_id);
+        CREATE INDEX IF NOT EXISTS idx_prescription_items_prescription ON public.prescription_items (prescription_id);
+        CREATE INDEX IF NOT EXISTS idx_marketplace_order_items_medicine ON public.marketplace_order_items (medicine_id);
+        CREATE INDEX IF NOT EXISTS idx_pharmacy_users_pharmacy ON public.pharmacy_users (pharmacy_id);
+        CREATE INDEX IF NOT EXISTS idx_notifications_pharmacy ON public.notifications (pharmacy_id);
+        CREATE INDEX IF NOT EXISTS idx_sales_pharmacy_user ON public.sales (pharmacy_user_id);
+        CREATE INDEX IF NOT EXISTS idx_insurance_claims_sale ON public.insurance_claims (sale_id);
+      `);
+
+      // ============================================================
       // Seed: Initial admin account from env vars
       // ============================================================
       const adminEmail = process.env.INITIAL_ADMIN_EMAIL;
@@ -807,8 +901,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       }
 
       this.logger.log('Database schema verification and migrations verified successfully.');
+      return true;
     } catch (error: any) {
       this.logger.error('Error running database migrations: ' + error.message);
+      return false;
     }
   }
 }

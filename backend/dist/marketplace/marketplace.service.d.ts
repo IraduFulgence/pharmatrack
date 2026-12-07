@@ -112,6 +112,7 @@ export declare class MarketplaceService {
             pharmacy_selection_cleared: boolean;
         };
     }>;
+    private assertProfileComplete;
     createOrder(patientIdInput: number, input: {
         paymentMethod: PaymentMethod;
         mobileMoneyProvider?: MobileMoneyProvider;

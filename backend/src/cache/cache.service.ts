@@ -4,12 +4,17 @@ import { REDIS_CLIENT, type CacheClient } from './cache-client.js';
 /** Medicines, stock, prices and pharmacies that patients browse. */
 export const CATALOGUE_CACHE = 'catalogue';
 
+/** Road routes between two points (from OpenRouteService). */
+export const DIRECTIONS_CACHE = 'directions';
+
 /** How long cached data may be used. Writes clear it sooner (see InvalidateCatalogueInterceptor). */
 export const CACHE_TTL = {
   /** Stock and prices: a minute old at most, and the order itself always checks live stock. */
   catalogue: 60,
   /** Categories rarely change. */
   categories: 60 * 60,
+  /** Roads rarely change, and every cached route is one less request against the free quota. */
+  directions: 24 * 60 * 60,
 } as const;
 
 const versionKey = (namespace: string) => `pt:${namespace}:version`;

@@ -11,7 +11,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
 import 'multer';
-import { Controller, Post, Get, Body, HttpCode, HttpStatus, UseGuards, UseInterceptors, UploadedFiles, BadRequestException, Res, Param, NotFoundException, } from '@nestjs/common';
+import { Controller, Post, Get, Body, HttpCode, HttpStatus, UseGuards, UseInterceptors, UploadedFiles, BadRequestException, Res, Param, NotFoundException, ForbiddenException, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse as SwaggerResponse, ApiBearerAuth, ApiConsumes, } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
@@ -21,6 +21,10 @@ import { RegisterPharmacyDto } from './dto/register-pharmacy.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { GoogleLinkDto, GoogleSignInDto } from './dto/google-sign-in.dto.js';
+import { CompletePatientProfileDto } from './dto/complete-patient-profile.dto.js';
+import { RolesGuard } from '../common/guards/roles.guard.js';
+import { Roles } from '../common/decorators/roles.decorator.js';
 import { UploadService } from '../upload/upload.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -59,6 +63,18 @@ let AuthController = class AuthController {
     }
     async login(dto) {
         return this.authService.login(dto);
+    }
+    async google(dto) {
+        return this.authService.googleSignIn(dto.idToken);
+    }
+    async googleLink(dto) {
+        return this.authService.googleLink(dto.linkToken, dto.password);
+    }
+    async completeProfile(user, dto) {
+        if (user.actedBy) {
+            throw new ForbiddenException('Switch back to your own account to change these details.');
+        }
+        return this.authService.completePatientProfile(Number(user.sub), dto);
     }
     async forgotPassword(dto) {
         return this.authService.forgotPassword(dto);
@@ -151,6 +167,52 @@ __decorate([
     __metadata("design:paramtypes", [LoginDto]),
     __metadata("design:returntype", Promise)
 ], AuthController.prototype, "login", null);
+__decorate([
+    Post('google'),
+    HttpCode(HttpStatus.OK),
+    UseGuards(ThrottlerGuard),
+    Throttle({ default: { limit: 10, ttl: 60000 } }),
+    ApiOperation({
+        summary: 'Sign in (or sign up) a patient with a Google ID token',
+        description: 'Returns a session like /login. If the email belongs to an existing patient account, returns '
+            + '{ linkRequired: true, linkToken } instead: send it with that account\'s password to /google/link.',
+    }),
+    SwaggerResponse({ status: 200, description: 'Signed in, or a password is needed to connect Google.' }),
+    SwaggerResponse({ status: 401, description: 'The Google token is invalid or expired.' }),
+    SwaggerResponse({ status: 409, description: 'The email belongs to a pharmacy/admin account or another Google account.' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [GoogleSignInDto]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "google", null);
+__decorate([
+    Post('google/link'),
+    HttpCode(HttpStatus.OK),
+    UseGuards(ThrottlerGuard),
+    Throttle({ default: { limit: 5, ttl: 60000 } }),
+    ApiOperation({ summary: 'Connect Google to an existing patient account by entering its password' }),
+    SwaggerResponse({ status: 200, description: 'Google connected; signed in.' }),
+    SwaggerResponse({ status: 401, description: 'Wrong password, or the link token expired.' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [GoogleLinkDto]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "googleLink", null);
+__decorate([
+    Post('complete-profile'),
+    HttpCode(HttpStatus.OK),
+    UseGuards(JwtAuthGuard, RolesGuard),
+    Roles('PATIENT'),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Add date of birth, phone, gender and household role to an account created with Google' }),
+    SwaggerResponse({ status: 200, description: 'Profile completed.' }),
+    SwaggerResponse({ status: 400, description: 'Validation failed, under 18, or already complete.' }),
+    __param(0, CurrentUser()),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, CompletePatientProfileDto]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "completeProfile", null);
 __decorate([
     Post('forgot-password'),
     HttpCode(HttpStatus.OK),

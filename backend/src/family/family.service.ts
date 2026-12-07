@@ -216,12 +216,18 @@ export class FamilyService {
 
   async createFamily(patientId: number, dto: CreateFamilyDto): Promise<ApiResponse> {
     const patientRes = await this.db.query(
-      'SELECT patient_id, full_name, household_role, password_hash IS NOT NULL AS has_login FROM public.patients WHERE patient_id = $1',
+      `SELECT patient_id, full_name, household_role, google_sub IS NOT NULL AS google_linked,
+              (password_hash IS NOT NULL OR google_sub IS NOT NULL) AS has_login
+       FROM public.patients WHERE patient_id = $1`,
       [patientId],
     );
     const patient = patientRes.rows[0];
     if (!patient) throw new NotFoundException('Patient not found.');
     const role = patient.household_role as string | null;
+    if (!role && patient.google_linked) {
+      // Signed up with Google and hasn't told us their household role yet.
+      throw new BadRequestException('Finish your profile (date of birth, phone, household role) before creating a family.');
+    }
     if (role === 'OTHER_ADULT') {
       throw new ForbiddenException('Only a family head or a spouse can create a family. Ask them to invite you instead.');
     }
@@ -427,7 +433,8 @@ export class FamilyService {
     const identifier = dto.identifier.trim();
     const res = await this.db.query(
       `SELECT patient_id, full_name FROM public.patients
-       WHERE password_hash IS NOT NULL AND (phone_number = $1 OR LOWER(email) = LOWER($1))
+       WHERE (password_hash IS NOT NULL OR google_sub IS NOT NULL)
+         AND (phone_number = $1 OR LOWER(email) = LOWER($1))
        ORDER BY patient_id LIMIT 1`,
       [identifier],
     );

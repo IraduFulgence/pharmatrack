@@ -3,5 +3,5 @@ export declare class UpdateProfileDto {
     email?: string;
     phoneNumber?: string;
     password?: string;
-    avatarUrl?: string;
+    currentPassword?: string;
 }

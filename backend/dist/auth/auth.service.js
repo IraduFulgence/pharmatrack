@@ -14,10 +14,17 @@ import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { DatabaseService } from '../database/database.service.js';
 import { MailService } from '../mail/mail.service.js';
+import { GoogleIdTokenVerifier } from './google-id-token.js';
 import { MIN_SELF_REGISTRATION_AGE, ageOn, birthYearFromRwandanNid, birthdayAtAge, isRealDate, todayIso, } from '../common/utils/age.js';
 export function calculateAge(dob) {
     const iso = typeof dob === 'string' ? dob.slice(0, 10) : formatDate(dob);
     return ageOn(iso, todayIso());
+}
+const PATIENT_SESSION_COLUMNS = 'patient_id, full_name, email, phone_number, is_active, google_sub IS NOT NULL AS google_linked, date_of_birth, gender, household_role';
+export function isPatientProfileComplete(p) {
+    if (!p.google_linked)
+        return true;
+    return !!(p.date_of_birth && p.phone_number && p.gender && p.household_role);
 }
 export function formatDate(date) {
     if (date instanceof Date) {
@@ -35,64 +42,20 @@ let AuthService = AuthService_1 = class AuthService {
     db;
     jwtService;
     mailService;
+    googleVerifier;
     logger = new Logger(AuthService_1.name);
-    constructor(db, jwtService, mailService) {
+    constructor(db, jwtService, mailService, googleVerifier) {
         this.db = db;
         this.jwtService = jwtService;
         this.mailService = mailService;
+        this.googleVerifier = googleVerifier;
     }
     async registerPatient(dto) {
         const { fullName, dateOfBirth, phoneNumber, gender, password, householdRole } = dto;
         const cleanEmail = dto.email?.trim().toLowerCase() || null;
         const cleanNationalId = dto.nationalId?.trim() || null;
         const cleanPhone = phoneNumber.trim();
-        const today = todayIso();
-        if (!isRealDate(dateOfBirth)) {
-            throw new BadRequestException({
-                success: false,
-                message: 'Validation failed.',
-                errors: { dateOfBirth: 'Date of birth must be a real calendar date.' },
-            });
-        }
-        if (dateOfBirth > today) {
-            throw new BadRequestException({
-                success: false,
-                message: 'Validation failed.',
-                errors: {
-                    dateOfBirth: 'Date of birth cannot be in the future.',
-                },
-            });
-        }
-        const calculatedAge = ageOn(dateOfBirth, today);
-        if (calculatedAge < 0 || calculatedAge > 130) {
-            throw new BadRequestException({
-                success: false,
-                message: 'Validation failed.',
-                errors: {
-                    dateOfBirth: 'Date of birth must correspond to a valid human age (between 0 and 130 years).',
-                },
-            });
-        }
-        if (calculatedAge < MIN_SELF_REGISTRATION_AGE) {
-            const eligibleOn = birthdayAtAge(dateOfBirth, MIN_SELF_REGISTRATION_AGE);
-            throw new BadRequestException({
-                success: false,
-                message: `You must be at least ${MIN_SELF_REGISTRATION_AGE} years old to create a PharmaTrack account.`,
-                errors: {
-                    dateOfBirth: `You must be at least ${MIN_SELF_REGISTRATION_AGE} to register. You can register from ${eligibleOn}; until then a parent or guardian can add you to their family.`,
-                },
-            });
-        }
-        const nidBirthYear = birthYearFromRwandanNid(cleanNationalId);
-        if (nidBirthYear !== null && nidBirthYear !== Number(dateOfBirth.slice(0, 4))) {
-            throw new BadRequestException({
-                success: false,
-                message: 'Validation failed.',
-                errors: {
-                    dateOfBirth: `Your National ID shows ${nidBirthYear} as your birth year. Check your date of birth or National ID.`,
-                },
-            });
-        }
+        const calculatedAge = this.validateBirthDetails(dateOfBirth, cleanNationalId);
         if (cleanNationalId) {
             const existingNid = await this.db.query('SELECT patient_id FROM public.patients WHERE national_id = $1 LIMIT 1', [cleanNationalId]);
             if (existingNid.rows.length > 0) {
@@ -236,49 +199,38 @@ let AuthService = AuthService_1 = class AuthService {
     async login(dto) {
         const identifier = dto.identifier.trim();
         const cleanEmail = identifier.toLowerCase();
-        const patientResult = await this.db.query(`SELECT patient_id, full_name, email, phone_number, password_hash, is_active 
-       FROM public.patients 
-       WHERE LOWER(email) = $1 OR phone_number = $2 
-       ORDER BY (password_hash IS NULL), patient_id
-       LIMIT 1`, [cleanEmail, identifier]);
+        const lookupParams = [cleanEmail, identifier];
+        const [patientResult, pharmacyUserResult, pharmacyResult, adminResult] = await Promise.all([
+            this.db.query(`SELECT patient_id, full_name, email, phone_number, password_hash, is_active,
+                google_sub IS NOT NULL AS google_linked, date_of_birth, gender, household_role
+         FROM public.patients
+         WHERE LOWER(email) = $1 OR phone_number = $2
+         ORDER BY (password_hash IS NULL), patient_id
+         LIMIT 1`, lookupParams),
+            this.db.query(`SELECT pu.pharmacy_user_id, pu.pharmacy_id, pu.full_name, pu.email, pu.phone_number, pu.password_hash, pu.role, pu.is_active,
+                p.pharmacy_name, p.is_active AS pharmacy_is_active, p.verification_status
+         FROM public.pharmacy_users pu
+         JOIN public.pharmacies p ON p.pharmacy_id = pu.pharmacy_id
+         WHERE (pu.email IS NOT NULL AND LOWER(pu.email) = $1) OR (pu.phone_number IS NOT NULL AND pu.phone_number = $2)
+         LIMIT 1`, lookupParams),
+            this.db.query(`SELECT pharmacy_id, pharmacy_name, email, phone_number, password_hash, is_active, verification_status
+         FROM public.pharmacies
+         WHERE LOWER(email) = $1 OR phone_number = $2
+         LIMIT 1`, lookupParams),
+            this.db.query(`SELECT admin_id, full_name, email, phone_number, password_hash, is_active, must_change_password
+         FROM public.admins
+         WHERE LOWER(email) = $1 OR phone_number = $2
+         LIMIT 1`, lookupParams),
+        ]);
         if (patientResult.rows.length > 0) {
             const patient = patientResult.rows[0];
             if (patient.password_hash) {
                 const isMatch = await bcrypt.compare(dto.password, patient.password_hash);
                 if (isMatch) {
-                    if (!patient.is_active) {
-                        throw new ForbiddenException('Account not authorized, suspended, or awaiting approval.');
-                    }
-                    const token = this.jwtService.sign({
-                        sub: Number(patient.patient_id),
-                        email: patient.email,
-                        phoneNumber: patient.phone_number,
-                        role: 'PATIENT',
-                    });
-                    return {
-                        success: true,
-                        message: 'Login successful.',
-                        data: {
-                            token,
-                            user: {
-                                id: Number(patient.patient_id),
-                                fullName: patient.full_name,
-                                email: patient.email,
-                                phoneNumber: patient.phone_number,
-                                role: 'PATIENT',
-                            },
-                            redirectTo: '/patient/dashboard',
-                        },
-                    };
+                    return this.patientSession(patient);
                 }
             }
         }
-        const pharmacyUserResult = await this.db.query(`SELECT pu.pharmacy_user_id, pu.pharmacy_id, pu.full_name, pu.email, pu.phone_number, pu.password_hash, pu.role, pu.is_active,
-              p.pharmacy_name, p.is_active AS pharmacy_is_active, p.verification_status
-       FROM public.pharmacy_users pu
-       JOIN public.pharmacies p ON p.pharmacy_id = pu.pharmacy_id
-       WHERE (pu.email IS NOT NULL AND LOWER(pu.email) = $1) OR (pu.phone_number IS NOT NULL AND pu.phone_number = $2)
-       LIMIT 1`, [cleanEmail, identifier]);
         if (pharmacyUserResult.rows.length > 0) {
             const pUser = pharmacyUserResult.rows[0];
             if (pUser.password_hash) {
@@ -290,7 +242,11 @@ let AuthService = AuthService_1 = class AuthService {
                     if (!pUser.pharmacy_is_active) {
                         throw new ForbiddenException('Your pharmacy account is suspended or inactive.');
                     }
-                    await this.db.query('UPDATE public.pharmacy_users SET last_login_at = CURRENT_TIMESTAMP WHERE pharmacy_user_id = $1', [pUser.pharmacy_user_id]);
+                    this.db
+                        .query('UPDATE public.pharmacy_users SET last_login_at = CURRENT_TIMESTAMP WHERE pharmacy_user_id = $1', [
+                        pUser.pharmacy_user_id,
+                    ])
+                        .catch((err) => this.logger.warn(`Could not record last login: ${err.message}`));
                     const rawRole = pUser.role === 'OWNER' ? 'PHARMACY_ADMIN' : pUser.role;
                     const role = (rawRole || 'PHARMACY_ADMIN');
                     const token = this.jwtService.sign({
@@ -326,10 +282,6 @@ let AuthService = AuthService_1 = class AuthService {
                 }
             }
         }
-        const pharmacyResult = await this.db.query(`SELECT pharmacy_id, pharmacy_name, email, phone_number, password_hash, is_active, verification_status 
-       FROM public.pharmacies 
-       WHERE LOWER(email) = $1 OR phone_number = $2 
-       LIMIT 1`, [cleanEmail, identifier]);
         if (pharmacyResult.rows.length > 0) {
             const pharmacy = pharmacyResult.rows[0];
             if (pharmacy.password_hash) {
@@ -365,10 +317,6 @@ let AuthService = AuthService_1 = class AuthService {
                 }
             }
         }
-        const adminResult = await this.db.query(`SELECT admin_id, full_name, email, phone_number, password_hash, is_active, must_change_password 
-       FROM public.admins 
-       WHERE LOWER(email) = $1 OR phone_number = $2 
-       LIMIT 1`, [cleanEmail, identifier]);
         if (adminResult.rows.length > 0) {
             const admin = adminResult.rows[0];
             if (admin.password_hash) {
@@ -404,6 +352,209 @@ let AuthService = AuthService_1 = class AuthService {
             }
         }
         throw new UnauthorizedException('Invalid credentials.');
+    }
+    patientSession(patient, message = 'Login successful.') {
+        if (!patient.is_active) {
+            throw new ForbiddenException('Account not authorized, suspended, or awaiting approval.');
+        }
+        const token = this.jwtService.sign({
+            sub: Number(patient.patient_id),
+            email: patient.email,
+            phoneNumber: patient.phone_number,
+            role: 'PATIENT',
+        });
+        return {
+            success: true,
+            message,
+            data: {
+                token,
+                user: {
+                    id: Number(patient.patient_id),
+                    fullName: patient.full_name,
+                    email: patient.email,
+                    phoneNumber: patient.phone_number,
+                    role: 'PATIENT',
+                    profileComplete: isPatientProfileComplete(patient),
+                },
+                redirectTo: '/patient/dashboard',
+            },
+        };
+    }
+    googleLinkSecret() {
+        return `${process.env.JWT_SECRET || 'pharmatrack-dev-secret'}:google-link`;
+    }
+    async googleSignIn(idToken) {
+        const google = await this.googleVerifier.verify(idToken);
+        const linked = await this.db.query(`SELECT ${PATIENT_SESSION_COLUMNS} FROM public.patients WHERE google_sub = $1 LIMIT 1`, [google.sub]);
+        if (linked.rows.length > 0)
+            return this.patientSession(linked.rows[0]);
+        const [patientByEmail, staffByEmail] = await Promise.all([
+            this.db.query(`SELECT ${PATIENT_SESSION_COLUMNS}, google_sub, password_hash IS NOT NULL AS has_password
+         FROM public.patients WHERE LOWER(email) = $1 LIMIT 1`, [google.email]),
+            this.db.query(`SELECT 1 FROM public.pharmacies WHERE LOWER(email) = $1
+         UNION ALL SELECT 1 FROM public.pharmacy_users WHERE email IS NOT NULL AND LOWER(email) = $1
+         UNION ALL SELECT 1 FROM public.admins WHERE LOWER(email) = $1
+         LIMIT 1`, [google.email]),
+        ]);
+        if (patientByEmail.rows.length > 0) {
+            const existing = patientByEmail.rows[0];
+            if (existing.google_sub) {
+                throw new ConflictException('The PharmaTrack account with this email is connected to a different Google account.');
+            }
+            if (!existing.is_active) {
+                throw new ForbiddenException('Account not authorized, suspended, or awaiting approval.');
+            }
+            if (!existing.has_password) {
+                throw new ConflictException('An account with this email already exists. Contact PharmaTrack support to connect it to Google.');
+            }
+            const linkToken = this.jwtService.sign({ purpose: 'google-link', patientId: Number(existing.patient_id), googleSub: google.sub, email: google.email }, { secret: this.googleLinkSecret(), expiresIn: '10m' });
+            return {
+                success: true,
+                message: 'This email already has a PharmaTrack account. Enter its password to connect Google.',
+                data: { linkRequired: true, linkToken, email: google.email },
+            };
+        }
+        if (staffByEmail.rows.length > 0) {
+            throw new ConflictException('This email belongs to a pharmacy or admin account. Google sign-in is for patients only.');
+        }
+        try {
+            const created = await this.db.query(`INSERT INTO public.patients (full_name, email, google_sub, is_active)
+         VALUES ($1, $2, $3, true)
+         RETURNING ${PATIENT_SESSION_COLUMNS}`, [google.name || google.email.split('@')[0], google.email, google.sub]);
+            return this.patientSession(created.rows[0], 'Account created.');
+        }
+        catch (error) {
+            if (error.code === '23505') {
+                const again = await this.db.query(`SELECT ${PATIENT_SESSION_COLUMNS} FROM public.patients WHERE google_sub = $1 LIMIT 1`, [google.sub]);
+                if (again.rows.length > 0)
+                    return this.patientSession(again.rows[0]);
+                throw new ConflictException('An account with this email already exists.');
+            }
+            throw error;
+        }
+    }
+    async googleLink(linkToken, password) {
+        let claims;
+        try {
+            claims = await this.jwtService.verifyAsync(linkToken, { secret: this.googleLinkSecret() });
+        }
+        catch {
+            throw new UnauthorizedException('This Google sign-in has expired. Please sign in with Google again.');
+        }
+        if (claims.purpose !== 'google-link' || !claims.patientId || !claims.googleSub || !claims.email) {
+            throw new UnauthorizedException('This Google sign-in has expired. Please sign in with Google again.');
+        }
+        const res = await this.db.query(`SELECT ${PATIENT_SESSION_COLUMNS}, google_sub, password_hash
+       FROM public.patients WHERE patient_id = $1`, [claims.patientId]);
+        const patient = res.rows[0];
+        if (!patient?.password_hash || !(await bcrypt.compare(password || '', patient.password_hash))) {
+            throw new UnauthorizedException('Incorrect password.');
+        }
+        if (String(patient.email || '').toLowerCase() !== claims.email
+            || (patient.google_sub && patient.google_sub !== claims.googleSub)) {
+            throw new ConflictException('This account changed in the meantime. Please sign in with Google again.');
+        }
+        try {
+            await this.db.query(`UPDATE public.patients SET google_sub = $2, updated_at = CURRENT_TIMESTAMP
+         WHERE patient_id = $1 AND (google_sub IS NULL OR google_sub = $2)`, [claims.patientId, claims.googleSub]);
+        }
+        catch (error) {
+            if (error.code === '23505') {
+                throw new ConflictException('This Google account is already connected to another PharmaTrack account.');
+            }
+            throw error;
+        }
+        return this.patientSession({ ...patient, google_linked: true }, 'Google is now connected to your account.');
+    }
+    async completePatientProfile(patientId, dto) {
+        const cleanNationalId = dto.nationalId?.trim() || null;
+        const cleanPhone = dto.phoneNumber.trim();
+        const calculatedAge = this.validateBirthDetails(dto.dateOfBirth, cleanNationalId);
+        const current = await this.db.query('SELECT date_of_birth, national_id FROM public.patients WHERE patient_id = $1', [patientId]);
+        if (current.rows.length === 0)
+            throw new UnauthorizedException('User account no longer exists.');
+        if (current.rows[0].date_of_birth) {
+            throw new BadRequestException('Your profile is already complete. To correct your date of birth, contact PharmaTrack support.');
+        }
+        const nationalId = current.rows[0].national_id ? null : cleanNationalId;
+        const [phoneTaken, nidTaken] = await Promise.all([
+            this.db.query(`SELECT 1 FROM public.patients WHERE phone_number = $1 AND patient_id <> $2
+         UNION ALL SELECT 1 FROM public.pharmacies WHERE phone_number = $1
+         LIMIT 1`, [cleanPhone, patientId]),
+            nationalId
+                ? this.db.query('SELECT 1 FROM public.patients WHERE national_id = $1 AND patient_id <> $2 LIMIT 1', [nationalId, patientId])
+                : Promise.resolve({ rows: [] }),
+        ]);
+        if (phoneTaken.rows.length > 0)
+            throw new ConflictException('An account with this phone number already exists.');
+        if (nidTaken.rows.length > 0)
+            throw new ConflictException('A patient with this National ID already exists.');
+        try {
+            await this.db.query(`UPDATE public.patients
+         SET date_of_birth = $2, age = $3, phone_number = $4, gender = $5, household_role = $6,
+             national_id = COALESCE(national_id, $7), updated_at = CURRENT_TIMESTAMP
+         WHERE patient_id = $1 AND date_of_birth IS NULL`, [patientId, dto.dateOfBirth, calculatedAge, cleanPhone, dto.gender, dto.householdRole, nationalId]);
+        }
+        catch (error) {
+            if (error.code === '23505') {
+                if (error.constraint?.includes('national_id'))
+                    throw new ConflictException('A patient with this National ID already exists.');
+                throw new ConflictException('An account with this phone number already exists.');
+            }
+            throw error;
+        }
+        const profile = await this.getProfile(patientId, 'PATIENT');
+        return { ...profile, message: 'Your profile is complete.' };
+    }
+    validateBirthDetails(dateOfBirth, cleanNationalId) {
+        const today = todayIso();
+        if (!isRealDate(dateOfBirth)) {
+            throw new BadRequestException({
+                success: false,
+                message: 'Validation failed.',
+                errors: { dateOfBirth: 'Date of birth must be a real calendar date.' },
+            });
+        }
+        if (dateOfBirth > today) {
+            throw new BadRequestException({
+                success: false,
+                message: 'Validation failed.',
+                errors: {
+                    dateOfBirth: 'Date of birth cannot be in the future.',
+                },
+            });
+        }
+        const calculatedAge = ageOn(dateOfBirth, today);
+        if (calculatedAge < 0 || calculatedAge > 130) {
+            throw new BadRequestException({
+                success: false,
+                message: 'Validation failed.',
+                errors: {
+                    dateOfBirth: 'Date of birth must correspond to a valid human age (between 0 and 130 years).',
+                },
+            });
+        }
+        if (calculatedAge < MIN_SELF_REGISTRATION_AGE) {
+            const eligibleOn = birthdayAtAge(dateOfBirth, MIN_SELF_REGISTRATION_AGE);
+            throw new BadRequestException({
+                success: false,
+                message: `You must be at least ${MIN_SELF_REGISTRATION_AGE} years old to create a PharmaTrack account.`,
+                errors: {
+                    dateOfBirth: `You must be at least ${MIN_SELF_REGISTRATION_AGE} to register. You can register from ${eligibleOn}; until then a parent or guardian can add you to their family.`,
+                },
+            });
+        }
+        const nidBirthYear = birthYearFromRwandanNid(cleanNationalId);
+        if (nidBirthYear !== null && nidBirthYear !== Number(dateOfBirth.slice(0, 4))) {
+            throw new BadRequestException({
+                success: false,
+                message: 'Validation failed.',
+                errors: {
+                    dateOfBirth: `Your National ID shows ${nidBirthYear} as your birth year. Check your date of birth or National ID.`,
+                },
+            });
+        }
+        return calculatedAge;
     }
     async forgotPassword(dto) {
         const cleanEmail = dto.email.trim().toLowerCase();
@@ -493,14 +644,14 @@ let AuthService = AuthService_1 = class AuthService {
     async getProfile(userId, role) {
         if (role === 'PATIENT') {
             const result = await this.db.query(`SELECT patient_id, national_id, full_name, age, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth, phone_number, email, gender, is_active, created_at,
-                household_role
+                household_role, google_sub IS NOT NULL AS google_linked, password_hash IS NOT NULL AS has_password
          FROM public.patients
          WHERE patient_id = $1`, [userId]);
             if (result.rows.length === 0) {
                 throw new UnauthorizedException('User account no longer exists.');
             }
             const p = result.rows[0];
-            const dynamicAge = p.date_of_birth ? calculateAge(p.date_of_birth) : Number(p.age);
+            const dynamicAge = p.date_of_birth ? calculateAge(p.date_of_birth) : p.age != null ? Number(p.age) : null;
             const dobFormatted = p.date_of_birth ? formatDate(p.date_of_birth) : null;
             return {
                 success: true,
@@ -516,6 +667,9 @@ let AuthService = AuthService_1 = class AuthService {
                     gender: p.gender,
                     householdRole: p.household_role || null,
                     canManageFamily: ['FAMILY_HEAD', 'SPOUSE'].includes(p.household_role),
+                    googleLinked: !!p.google_linked,
+                    hasPassword: !!p.has_password,
+                    profileComplete: isPatientProfileComplete(p),
                     role: 'PATIENT',
                 },
             };
@@ -620,7 +774,8 @@ AuthService = AuthService_1 = __decorate([
     Injectable(),
     __metadata("design:paramtypes", [DatabaseService,
         JwtService,
-        MailService])
+        MailService,
+        GoogleIdTokenVerifier])
 ], AuthService);
 export { AuthService };
 //# sourceMappingURL=auth.service.js.map

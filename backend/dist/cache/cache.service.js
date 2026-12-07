@@ -13,9 +13,11 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { REDIS_CLIENT } from './cache-client.js';
 export const CATALOGUE_CACHE = 'catalogue';
+export const DIRECTIONS_CACHE = 'directions';
 export const CACHE_TTL = {
     catalogue: 60,
     categories: 60 * 60,
+    directions: 24 * 60 * 60,
 };
 const versionKey = (namespace) => `pt:${namespace}:version`;
 let CacheService = class CacheService {

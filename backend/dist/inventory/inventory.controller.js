@@ -55,8 +55,10 @@ let InventoryController = class InventoryController {
             pharmacyId: targetPharmacyId,
         });
     }
-    async createMedicine(dto) {
-        return this.inventoryService.createMedicine(dto);
+    async createMedicine(user, dto) {
+        const isAdmin = user.role === 'ADMIN' || user.role === 'SYSTEM_ADMIN';
+        const pharmacyId = isAdmin ? undefined : await this.inventoryService.resolvePharmacyId(user);
+        return this.inventoryService.createMedicine(dto, pharmacyId);
     }
     async updateMedicine(user, id, dto, pharmacyId) {
         const targetPharmacyId = await this.inventoryService.resolvePharmacyId(user, pharmacyId ? Number(pharmacyId) : undefined);
@@ -209,10 +211,13 @@ __decorate([
 __decorate([
     Post('medicines'),
     Roles('PHARMACY', 'PHARMACY_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'),
-    ApiOperation({ summary: 'Register a new medicine in the central catalogue' }),
-    __param(0, Body()),
+    ApiOperation({
+        summary: "Register a medicine: pharmacies save it to their own catalogue, then it syncs to the global catalogue",
+    }),
+    __param(0, CurrentUser()),
+    __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [CreateMedicineDto]),
+    __metadata("design:paramtypes", [Object, CreateMedicineDto]),
     __metadata("design:returntype", Promise)
 ], InventoryController.prototype, "createMedicine", null);
 __decorate([

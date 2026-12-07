@@ -15,7 +15,7 @@ export declare class InventoryController {
     constructor(inventoryService: InventoryService);
     getDashboard(user: JwtPayload, pharmacyId?: string): Promise<ApiResponse>;
     searchCatalogue(user: JwtPayload, search?: string, dosageForm?: string, requiresPrescription?: string, page?: string, limit?: string, pharmacyId?: string): Promise<ApiResponse>;
-    createMedicine(dto: CreateMedicineDto): Promise<ApiResponse>;
+    createMedicine(user: JwtPayload, dto: CreateMedicineDto): Promise<ApiResponse>;
     updateMedicine(user: JwtPayload, id: number, dto: UpdateMedicineDto, pharmacyId?: string): Promise<ApiResponse>;
     getPharmacyMedicines(user: JwtPayload, query: QueryInventoryDto, pharmacyId?: string): Promise<ApiResponse>;
     getMedicineDetails(user: JwtPayload, id: number, pharmacyId?: string): Promise<ApiResponse>;

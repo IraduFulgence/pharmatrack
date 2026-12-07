@@ -21,7 +21,8 @@ describe('MarketplaceService.createOrder prescriptions', () => {
   let upload: any;
 
   beforeEach(() => {
-    db = { query: vi.fn(), transaction: vi.fn() };
+    // The profile check before ordering: a complete profile.
+    db = { query: vi.fn().mockResolvedValue({ rows: [{ incomplete: false }] }), transaction: vi.fn() };
     upload = {
       savePrescriptionImage: vi.fn().mockResolvedValue('prescriptions/patient-7/photo.jpg'),
       removeStoredFile: vi.fn().mockResolvedValue(undefined),
@@ -30,6 +31,15 @@ describe('MarketplaceService.createOrder prescriptions', () => {
   });
 
   const rxItem = { item_id: 1, medicine_id: 5, quantity: 1, unit_price: '100', medicine_name: 'Amoxicillin 500mg', requires_prescription: true };
+
+  it('asks a Google sign-up to finish their profile before the first order', async () => {
+    db.query.mockResolvedValueOnce({ rows: [{ incomplete: true }] });
+    await expect(
+      service.createOrder(7, { paymentMethod: 'CASH_ON_COLLECTION' }, { buffer: Buffer.from('x') } as any),
+    ).rejects.toThrow(BadRequestException);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(upload.savePrescriptionImage).not.toHaveBeenCalled();
+  });
 
   it('rejects prescription-only medicine with no prescription', async () => {
     const client = cartWith([rxItem]);
