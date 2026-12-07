@@ -34,4 +34,7 @@ services:
         sync: false
       - key: FRONTEND_URL
         sync: false
+      # Google OAuth client IDs (web, Android), comma-separated. See GOOGLE-SIGN-IN.md.
+      - key: GOOGLE_CLIENT_IDS
+        sync: false
 

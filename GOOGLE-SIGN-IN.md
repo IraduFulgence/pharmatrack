@@ -49,6 +49,10 @@ Go to <https://console.cloud.google.com/>, then create or choose a project.
        `keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -storepass android -keypass android`
      - For Play Store releases, add another Android client with the **app signing key** SHA-1
        from Play Console → App integrity.
+   - Then open the Android client → **Advanced settings** and turn on **Enable custom URI scheme**,
+     and save. The app signs in through a browser and returns via `com.fulgence.pharmatrack:/oauthredirect`;
+     Google turns custom schemes off for new Android clients, which shows *"Access blocked:
+     Authorization Error … doesn't comply with Google's OAuth 2.0 policy"* (Error 400: invalid_request).
 3. **iOS**: only if you ship to iPhones. Needs an `ios.bundleIdentifier` in `app.json`, and the
    iOS client's "reversed client ID" added as an app scheme. Skip it for now otherwise.
 
@@ -82,7 +86,8 @@ that Google sign-in isn't available yet.
 
 ## 3. Mobile: install and rebuild
 
-The app uses `expo-auth-session`, which isn't installed yet:
+The app uses `expo-auth-session` and `expo-crypto`. Both are already in `mobitrack/package.json`;
+if they're missing from `node_modules`, run:
 
 ```bash
 cd mobitrack && npx expo install expo-auth-session expo-crypto
@@ -108,6 +113,7 @@ Common errors:
 | "Google sign-in is not set up on this server." | `GOOGLE_CLIENT_IDS` is empty on the backend |
 | "Google sign-in failed. Please try again." straight away | The token's client ID isn't in `GOOGLE_CLIENT_IDS`, or the server clock is wrong |
 | Google shows `redirect_uri_mismatch` / `invalid_client` on Android | The SHA-1 or package name in the Android client doesn't match the installed build |
+| Google shows "Access blocked: Authorization Error … doesn't comply with Google's OAuth 2.0 policy" (Error 400: invalid_request) on Android | Custom URI scheme is off in the Android client's Advanced settings, or the app is running in Expo Go instead of a development build |
 | Google shows "Access blocked: app not verified / not a test user" | The consent screen is in Testing and this account isn't a test user |
 | Web button missing | `VITE_GOOGLE_CLIENT_ID` is empty, or the site wasn't rebuilt after setting it |
 | Web popup says "origin not allowed" | Add the site's exact origin (scheme, host and port) to the Web client's JavaScript origins |
