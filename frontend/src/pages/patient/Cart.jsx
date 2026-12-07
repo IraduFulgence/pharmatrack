@@ -36,7 +36,7 @@ const Choice = ({ selected, onClick, children }) => (
 const Cart = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { refreshCart, refreshOrders } = useOutletContext();
+  const { refreshCart, refreshOrders, profileComplete = true } = useOutletContext();
   const [cart, setCart] = useState(null);
   const [error, setError] = useState('');
   const [busyItem, setBusyItem] = useState(null);
@@ -307,9 +307,16 @@ const Cart = () => {
               <span className="text-xl font-bold text-gray-900 dark:text-white">{formatRwf(cart.total)}</span>
             </div>
             {checkoutError && <p className="text-sm text-red-600" role="alert">{checkoutError}</p>}
+            {!profileComplete && (
+              <p className="text-sm rounded-lg bg-[#e6f4ef] dark:bg-[#007a55]/15 text-[#0B5D43] dark:text-[#34d399] p-3">
+                {t('patient.completeProfile.beforeOrder', 'Add your date of birth and phone number before ordering.')}{' '}
+                <Link to={`${PATIENT_DASHBOARD}/profile#complete-profile`} className="font-semibold underline">{t('patient.completeProfile.title', 'Finish your profile')}</Link>
+              </p>
+            )}
             <button
               type="submit"
-              disabled={placing}
+              disabled={placing || !profileComplete}
+
               className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#007a55] text-white font-semibold hover:bg-[#006646] disabled:opacity-60"
             >
               {placing && <Loader2 size={18} className="animate-spin" />}

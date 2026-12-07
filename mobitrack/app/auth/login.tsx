@@ -9,6 +9,7 @@ import { useState } from "react";
 import AuthHeader from "@/components/topheader/auth_header";
 import { AuthService } from "@/src/api/auth/authService";
 import { afterLogin } from '@/src/guest/guestAge';
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
 export default function LoginScreen() {
   const router = useRouter();
   const { t } = useTranslation();
@@ -46,6 +47,13 @@ export default function LoginScreen() {
   };
 
 
+  /** A patient is signed in: back to the medicine they were looking at as a guest, or home. */
+  const goToPatientHome = () => {
+    const medicineId = afterLogin.take();
+    if (medicineId) router.replace({ pathname: '/product/[id]', params: { id: medicineId } });
+    else router.replace('/(tabs)/home');
+  };
+
   const handleLogin = async () => {
     const newErrors: {[key: string]: string} = {};
     newErrors.identifier = validateField('identifier', identifier);
@@ -68,9 +76,7 @@ export default function LoginScreen() {
 
       if (user.role === 'PATIENT') {
         // A guest who chose "Log in" on a medicine goes back to it, now with pharmacies and ordering.
-        const medicineId = afterLogin.take();
-        if (medicineId) router.replace({ pathname: '/product/[id]', params: { id: medicineId } });
-        else router.replace('/(tabs)/home');
+        goToPatientHome();
       } else if (user.role === 'PHARMACY') {
         Alert.alert(
           t('auth.login.pharmacyAccountTitle', 'Pharmacy account'),
@@ -118,10 +124,8 @@ export default function LoginScreen() {
 
           {/* Social Buttons */}
           <View style={styles.socialRow}>
-            <TouchableOpacity style={styles.socialButton}>
-              <AntDesign name="google" size={20} color="#DB4437" style={{ marginRight: 8 }} />
-              <Text style={styles.socialText}>Google</Text>
-            </TouchableOpacity>
+            <GoogleSignInButton style={styles.socialButton} textStyle={styles.socialText} onSignedIn={goToPatientHome} />
+
             <TouchableOpacity style={styles.socialButton}>
               <FontAwesome5 name="apple" size={20} color="#000" style={{ marginRight: 8 }} />
               <Text style={styles.socialText}>Apple</Text>
@@ -138,7 +142,7 @@ export default function LoginScreen() {
           {/* Identifier Input*/}
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>{t('auth.login.phone')}</Text>
-            <View style={[styles.inputContainer, errors.identifier && styles.inputContainerError]}>
+            <View style={[styles.inputContainer, !!errors.identifier && styles.inputContainerError]}>
               <Ionicons name="mail-outline" size={20} color={errors.identifier ? "#EF4444" : "#98A2B3"} style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
@@ -155,7 +159,8 @@ export default function LoginScreen() {
           {/* Password Input*/}
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>{t('auth.login.password')}</Text>
-            <View style={[styles.inputContainer, errors.password && styles.inputContainerError]}>
+            <View style={[styles.inputContainer, !!errors.password && styles.inputContainerError]}>
+
               <Ionicons name="lock-closed-outline" size={20} color={errors.password?"#EF4444":"#98A2B3"} style={styles.inputIcon} />
               <TextInput
                 style={styles.input}

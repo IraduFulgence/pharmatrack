@@ -32,7 +32,7 @@ import {
   Check, FileText, UploadCloud, X, AlertCircle, Loader2,
    ArrowRight, ArrowLeft, CheckCircle2, MapPin, Navigation
 } from 'lucide-react';
-import { GoogleLogin } from '@react-oauth/google';
+import GoogleSignIn from '../components/auth/GoogleSignIn';
 import { useTranslation } from 'react-i18next';
 import { authService } from '../services/authentication'; 
 
@@ -321,8 +321,12 @@ const Register = () => {
                   </div>
                   {isPharmacy && <Check className="ml-auto text-[#007a55]" />}
                 </div>
+
+                {/* Patients can sign up with Google instead (details are asked before the first order). */}
+                <GoogleSignIn dividerText={t('auth.google.patientSignUp', 'Patients: or sign up with')} />
               </div>
             )}
+
 
             {step === 2 && (
               <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">

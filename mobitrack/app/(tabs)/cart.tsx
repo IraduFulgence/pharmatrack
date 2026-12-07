@@ -12,6 +12,7 @@ import {
   prescriptionDraftStore,
 } from '@/src/api/marketplace/marketplaceService';
 import ProductImage from '@/components/marketplace/ProductImage';
+import { AuthService } from '@/src/api/auth/authService';
 import QuantityInput from '@/components/marketplace/QuantityInput';
 import { FamilyMember, RELATIONSHIP_LABEL, familyService } from '@/src/api/family/familyService';
 
@@ -150,7 +151,23 @@ export default function CartScreen() {
     setRxImage({ uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName });
   };
 
+  /** Accounts created with Google add date of birth, phone etc. before the first order. */
+  const askToCompleteProfile = (message?: string) =>
+    Alert.alert(
+      t('completeProfile.title', 'Finish your profile'),
+      message || t('completeProfile.beforeOrder', 'Add your date of birth and phone number before ordering.'),
+      [
+        { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+        { text: t('completeProfile.go', 'Add my details'), onPress: () => router.push('/complete-profile') },
+      ],
+    );
+
   const placeOrder = async () => {
+    const user = await AuthService.getUser();
+    if (user?.profileComplete === false) {
+      askToCompleteProfile();
+      return;
+    }
     if (hasRx && !rxReference.trim() && !rxImage) {
       Alert.alert(
         t('cart.rxMissingTitle', 'Prescription needed'),
@@ -184,8 +201,11 @@ export default function CartScreen() {
       if (orderId) router.replace({ pathname: '/orders/[id]', params: { id: String(orderId) } });
       else router.replace('/orders');
     } catch (err: any) {
-      Alert.alert(t('cart.placeFailed', 'Could not place the order'), err?.message || '');
+      // Sessions from before this existed don't know the profile is incomplete; the server does.
+      if (/before ordering/i.test(err?.message || '')) askToCompleteProfile();
+      else Alert.alert(t('cart.placeFailed', 'Could not place the order'), err?.message || '');
       load();
+
     } finally {
       setIsPlacing(false);
     }

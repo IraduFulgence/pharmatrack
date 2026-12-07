@@ -895,6 +895,28 @@ export class MarketplaceService {
   // =========================================================
 
   /**
+   * A Google sign-up that hasn't finished its profile (date of birth, phone, gender, household
+   * role) can't order yet. Other accounts without these (children added by a family manager)
+   * are not affected.
+   */
+  private async assertProfileComplete(patientId: number): Promise<void> {
+    const res = await this.databaseService.query(
+      `SELECT google_sub IS NOT NULL
+              AND (date_of_birth IS NULL OR phone_number IS NULL OR gender IS NULL OR household_role IS NULL)
+              AS incomplete
+       FROM public.patients WHERE patient_id = $1`,
+      [patientId],
+    );
+    if (res.rows[0]?.incomplete) {
+      throw new BadRequestException({
+        success: false,
+        code: 'PROFILE_INCOMPLETE',
+        message: 'Add your date of birth, phone number, gender and household role before ordering.',
+      });
+    }
+  }
+
+  /**
    * Place an order from the patient's single-pharmacy cart.
    *
    * Prices and stock are checked again during checkout.
@@ -980,6 +1002,10 @@ export class MarketplaceService {
     if (prescriptionReference && prescriptionReference.length > 100) {
       throw new BadRequestException('The prescription number cannot exceed 100 characters.');
     }
+
+    // Accounts created with Google start without date of birth, phone, gender and household
+    // role; they are asked for before the first order (age limits need the date of birth).
+    await this.assertProfileComplete(patientId);
 
     // Save the photo first; it is removed again if the order fails.
     const prescriptionImagePath = prescriptionFile

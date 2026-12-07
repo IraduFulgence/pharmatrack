@@ -213,8 +213,10 @@ export default function HomeScreen() {
       activeOpacity={0.7}
       onPress={() =>
         router.push({
-          pathname: `/pharmacy/${item.pharmacy_id}`,
+          pathname: '/pharmacy/[id]',
           params: {
+            id: String(item.pharmacy_id),
+
             name: item.pharmacyName || item.pharmacy_name,
             address: item.locationAddress || item.location_address,
             latitude: item.latitude,

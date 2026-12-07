@@ -8,6 +8,8 @@ import Footer from './components/footer';
 import Login from './pages/login';
 import Register from './pages/register';
 import { GoogleOAuthProvider } from '@react-oauth/google';
+import { GOOGLE_CLIENT_ID } from './components/auth/GoogleSignIn';
+
 import DashboardOverView from './pages/dashboard/dashboardoverview';
 import Dashboard from './pages/dashboard/dashboard';
 import Inventory from './pages/dashboard/inventory';
@@ -101,7 +103,7 @@ const Home = () =>(
 function App() {
 
   return (
-    <GoogleOAuthProvider>
+    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
       <Router>
       <Routes>
         <Route path="/" element={<Layout><Home /></Layout>} />

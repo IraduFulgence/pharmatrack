@@ -11,6 +11,7 @@ import AuthHeader from "@/components/topheader/auth_header";
 import { AuthService } from "@/src/api/auth/authService";
 import DateTimePicker from '@react-native-community/datetimepicker';
 import type { HouseholdRole } from '@/src/api/auth/authService';
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
 
 // Patients must be 18+ to register themselves (the server checks this too).
 const MIN_PATIENT_AGE = 18;
@@ -239,10 +240,12 @@ export default function RegisterScreen() {
 
             {/* Social Login */}
             <View style={styles.socialRow}>
-              <TouchableOpacity style={styles.socialButton}>
-                <AntDesign name="google" size={20} color="#DB4437" style={{ marginRight: 8 }} />
-                <Text style={styles.socialText}>Google</Text>
-              </TouchableOpacity>
+              <GoogleSignInButton
+                style={styles.socialButton}
+                textStyle={styles.socialText}
+                onSignedIn={() => router.replace('/(tabs)/home')}
+              />
+
               <TouchableOpacity style={styles.socialButton}>
                 <FontAwesome5 name="apple" size={20} color="#000" style={{ marginRight: 8 }} />
                 <Text style={styles.socialText}>Apple</Text>

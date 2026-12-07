@@ -112,7 +112,8 @@ export default function SearchScreen() {
             };
           })
           .sort(
-            (a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity)
+            (a: { distanceKm?: number | null }, b: { distanceKm?: number | null }) =>
+              (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity)
           );
 
         return { ...item, medicineName, pharmacies: pharmaciesWithDistance };
@@ -300,12 +301,10 @@ export default function SearchScreen() {
               style={styles.pharmacyRow}
               onPress={() =>
                 router.push({
-                  pathname: `/pharmacy/${
-                    pharmacy.pharmacy_id ||
-                    pharmacy.id ||
-                    pharmacy.pharmacyId
-                  }`,
+                  pathname: '/pharmacy/[id]',
                   params: {
+                    id: String(pharmacy.pharmacy_id || pharmacy.id || pharmacy.pharmacyId),
+
                     name: pharmacy.pharmacyName,
                     address:
                       pharmacy.location_address || pharmacy.locationAddress,

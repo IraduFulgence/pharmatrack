@@ -663,6 +663,7 @@ describe('InventoryService', () => {
         });
 
       const res = await service.createPackaging(10, {
+        medicineId: 10,
         packageName: 'Box',
         packageUnit: 'Box',
         unitsPerPackage: 20,

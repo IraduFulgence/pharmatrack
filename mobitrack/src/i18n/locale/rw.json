@@ -100,6 +100,18 @@
             "locationRequired":"Aho uherereye ni ngombwa",
             "cancel":"Hagarika",
             "openSetting":"Fungura igenamiterere"
+        },
+        "google":{
+            "unavailableTitle":"Kwinjira ukoresheje Google",
+            "unavailableBody":"Kwinjira ukoresheje Google ntibirashyirwa muri iyi verisiyo ya porogaramu. Koresha nimero ya telefoni cyangwa imeyili.",
+            "failedTitle":"Kwinjira ukoresheje Google",
+            "failed":"Kwinjira ukoresheje Google ntibyakunze. Ongera ugerageze.",
+            "linkFailedTitle":"Ntibyakunze guhuza Google",
+            "continue":"Komeza ukoresheje Google",
+            "linkTitle":"Huza Google na konti yawe",
+            "linkBody":"{{email}} isanzwe ifite konti kuri PharmaTrack. Shyiramo ijambo ry'ibanga ryayo rimwe gusa; nyuma yaho uzajya winjira ukoresheje Google.",
+            "passwordPlaceholder":"Ijambo ry'ibanga rya PharmaTrack",
+            "connect":"Huza kandi winjire"
         }
     },
     "homescreen":{
@@ -532,5 +544,31 @@
         "chooseDob":"Hitamo itariki y'amavuko yawe",
         "notNow":"Ubu oya",
         "continue":"Komeza"
+    },
+    "completeProfile":{
+        "female":"Gore",
+        "male":"Gabo",
+        "other":"Ikindi",
+        "familyHead":"Umukuru w'umuryango",
+        "spouse":"Uwo bashakanye",
+        "otherAdult":"Undi muntu mukuru",
+        "savedTitle":"Umwirondoro wuzuye",
+        "savedBody":"Ubu ushobora gutumiza imiti.",
+        "failed":"Ntibyakunze kubika amakuru yawe",
+        "title":"Uzuza umwirondoro wawe",
+        "intro":"Farumasi zikeneye aya makuru mbere y'uko utumiza. Itariki y'amavuko ikoreshwa kureba imiti ikubereye, kandi nyuma yaho ihindurwa n'ubufasha bwa PharmaTrack gusa.",
+        "dob":"Itariki y'amavuko",
+        "chooseDob":"Hitamo itariki y'amavuko yawe",
+        "phone":"Nimero ya telefoni",
+        "phoneFormat":"Koresha uburyo mpuzamahanga, urugero +250788123456.",
+        "gender":"Igitsina",
+        "householdRole":"Uruhare mu muryango",
+        "roleHint":"Umukuru w'umuryango n'uwo bashakanye bashobora kongeramo abana no kubatumiriza.",
+        "nationalId":"Indangamuntu (si ngombwa)",
+        "nidFormat":"Indangamuntu igira imibare 16.",
+        "save":"Bika amakuru yanjye",
+        "beforeOrder":"Shyiramo itariki y'amavuko na nimero ya telefoni mbere yo gutumiza.",
+        "go":"Shyiramo amakuru yanjye",
+        "banner":"Shyiramo itariki y'amavuko na nimero ya telefoni kugira ngo utangire gutumiza imiti."
     }
 }

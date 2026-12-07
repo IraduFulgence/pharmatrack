@@ -110,7 +110,23 @@
     "forgotPassword": "Mot de passe oublié ?",
     "loading": "Connexion en cours...",
     "Buttonsignin": "Se connecter",
-    "orContinueWith": "ou poursuivre avec"
+    "orContinueWith": "ou poursuivre avec",
+    "google": {
+      "failed": "La connexion avec Google a échoué. Veuillez réessayer.",
+      "linkFailed": "Impossible de connecter Google. Veuillez réessayer.",
+      "signingIn": "Connexion avec Google…",
+      "patientsOnly": "La connexion avec Google est réservée aux patients.",
+      "linkTitle": "Connecter Google à votre compte",
+      "linkBody": "{{email}} a déjà un compte PharmaTrack. Saisissez son mot de passe une fois ; ensuite vous pourrez vous connecter avec Google.",
+      "passwordPlaceholder": "Votre mot de passe PharmaTrack",
+      "connect": "Connecter et se connecter",
+      "patientSignUp": "Patients : ou inscrivez-vous avec"
+    },
+    "haveAccount": "Vous avez déjà un compte ?",
+    "loginHere": "Se connecter",
+    "registeringAs": "Je m'inscris en tant que :",
+    "idleSignedOut": "Vous avez été déconnecté après 5 minutes d'inactivité. Reconnectez-vous pour continuer.",
+    "rememberMe": "Se souvenir de moi"
   },
   "patientApp": {
     "eyebrow": "Pour les patients",
@@ -374,7 +390,9 @@
       "currentPassword": "Mot de passe actuel",
       "newPasswordHint": "Nouveau mot de passe (8 caractères ou plus)",
       "newPassword": "Nouveau mot de passe",
-      "repeatPassword": "Répétez le nouveau mot de passe"
+      "repeatPassword": "Répétez le nouveau mot de passe",
+      "googleAndPassword": "Vous pouvez vous connecter avec Google ou avec votre mot de passe.",
+      "googleOnly": "Vous vous connectez avec Google. Pour utiliser aussi un mot de passe, choisissez « Mot de passe oublié » sur la page de connexion."
     },
     "relationship": {
       "HEAD": "Chef de famille",
@@ -502,6 +520,17 @@
       "13": "Restez à droite",
       "roundaboutExit": "Au rond-point, prenez la sortie {{exit}}",
       "onto": "{{action}} sur {{street}}"
+    },
+    "completeProfile": {
+      "error": "Impossible d'enregistrer vos informations.",
+      "title": "Complétez votre profil",
+      "intro": "Les pharmacies ont besoin de ces informations avant votre commande. Votre date de naissance sert à vérifier quels médicaments vous conviennent ; seul le support PharmaTrack pourra la modifier ensuite.",
+      "choose": "Choisir…",
+      "roleHint": "Les chefs de famille et conjoints peuvent ajouter des enfants et commander pour eux.",
+      "nidHint": "16 chiffres",
+      "save": "Enregistrer mes informations",
+      "beforeOrder": "Ajoutez votre date de naissance et votre numéro de téléphone avant de commander.",
+      "banner": "Ajoutez votre date de naissance et votre numéro de téléphone pour commencer à commander des médicaments."
     }
   },
   "guest": {

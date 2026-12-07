@@ -110,7 +110,23 @@
     "forgotPassword": "Wibagiwe ijambo banga?",
     "loading": "Uri kwinjira...",
     "Buttonsignin": "Injira",
-    "orContinueWith": "cyangwa ukomeze na"
+    "orContinueWith": "cyangwa ukomeze na",
+    "google": {
+      "failed": "Kwinjira ukoresheje Google ntibyakunze. Ongera ugerageze.",
+      "linkFailed": "Ntibyakunze guhuza Google. Ongera ugerageze.",
+      "signingIn": "Turi kukwinjiza ukoresheje Google…",
+      "patientsOnly": "Kwinjira ukoresheje Google ni iby'abarwayi.",
+      "linkTitle": "Huza Google na konti yawe",
+      "linkBody": "{{email}} isanzwe ifite konti kuri PharmaTrack. Shyiramo ijambo ry'ibanga ryayo rimwe gusa; nyuma yaho uzajya winjira ukoresheje Google.",
+      "passwordPlaceholder": "Ijambo ry'ibanga rya PharmaTrack",
+      "connect": "Huza kandi winjire",
+      "patientSignUp": "Abarwayi: cyangwa wiyandikishe ukoresheje"
+    },
+    "haveAccount": "Usanzwe ufite konti?",
+    "loginHere": "Injira",
+    "registeringAs": "Ndiyandikisha nka:",
+    "idleSignedOut": "Wasohowe nyuma y'iminota 5 nta cyo ukora. Ongera winjire ukomeze.",
+    "rememberMe": "Nyibuka"
   },
   "patientApp": {
     "eyebrow": "Ku barwayi",
@@ -374,7 +390,9 @@
       "currentPassword": "Ijambo ry'ibanga usanzwe ukoresha",
       "newPasswordHint": "Ijambo ry'ibanga rishya (inyuguti 8+)",
       "newPassword": "Ijambo ry'ibanga rishya",
-      "repeatPassword": "Subiramo ijambo ry'ibanga rishya"
+      "repeatPassword": "Subiramo ijambo ry'ibanga rishya",
+      "googleAndPassword": "Ushobora kwinjira ukoresheje Google cyangwa ijambo ry'ibanga.",
+      "googleOnly": "Winjira ukoresheje Google. Kugira ngo unakoreshe ijambo ry'ibanga, kanda \"Wibagiwe ijambo ry'ibanga\" ku ipaji yo kwinjira."
     },
     "relationship": {
       "HEAD": "Umukuru w'umuryango",
@@ -502,6 +520,17 @@
       "13": "Guma iburyo",
       "roundaboutExit": "Ku ihuriro, fata isohoka rya {{exit}}",
       "onto": "{{action}} winjire muri {{street}}"
+    },
+    "completeProfile": {
+      "error": "Ntibyakunze kubika amakuru yawe.",
+      "title": "Uzuza umwirondoro wawe",
+      "intro": "Farumasi zikeneye aya makuru mbere y'uko utumiza. Itariki y'amavuko ikoreshwa kureba imiti ikubereye, kandi nyuma yaho ihindurwa n'ubufasha bwa PharmaTrack gusa.",
+      "choose": "Hitamo…",
+      "roleHint": "Umukuru w'umuryango n'uwo bashakanye bashobora kongeramo abana no kubatumiriza.",
+      "nidHint": "Imibare 16",
+      "save": "Bika amakuru yanjye",
+      "beforeOrder": "Shyiramo itariki y'amavuko na nimero ya telefoni mbere yo gutumiza.",
+      "banner": "Shyiramo itariki y'amavuko na nimero ya telefoni kugira ngo utangire gutumiza imiti."
     }
   },
   "guest": {

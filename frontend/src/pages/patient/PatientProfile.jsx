@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Loader2, User, KeyRound, Users, ChevronRight } from 'lucide-react';
 import { patientService } from '../../services/patientService';
 import { PATIENT_DASHBOARD, actingSession } from '../../utils/patient';
+import CompleteProfileForm from '../../components/patient/CompleteProfileForm';
 
 const HOUSEHOLD_ROLE = { FAMILY_HEAD: 'Family head', SPOUSE: 'Spouse', OTHER_ADULT: 'Other adult' };
 const GENDER = { MALE: 'Male', FEMALE: 'Female', OTHER: 'Other' };
@@ -31,6 +32,7 @@ const Message = ({ message }) =>
 const PatientProfile = () => {
   const { t } = useTranslation();
   const actingFor = actingSession.current();
+  const { markProfileComplete } = useOutletContext() || {};
   const [profile, setProfile] = useState(null);
   const [loadError, setLoadError] = useState('');
 
@@ -123,6 +125,16 @@ const PatientProfile = () => {
         </p>
       )}
 
+      {profile.profileComplete === false && !actingFor && (
+        <CompleteProfileForm
+          onDone={(updated) => {
+            setProfile(updated);
+            setPhone(updated?.phoneNumber || '');
+            markProfileComplete?.();
+          }}
+        />
+      )}
+
       <section className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5">
         <h2 className="flex items-center gap-2 font-semibold text-gray-900 dark:text-white mb-2"><User size={18} className="text-[#007a55]" /> {t('patient.profile.personal', 'Personal details')}</h2>
         <Row label={t('patient.profile.fullName', 'Full name')} value={profile.fullName} />
@@ -166,6 +178,15 @@ const PatientProfile = () => {
         </div>
       </form>
 
+      {profile.googleLinked && (
+        <p className="rounded-xl bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-4 py-3 text-sm">
+          {profile.hasPassword
+            ? t('patient.profile.googleAndPassword', 'You can sign in with Google or with your password.')
+            : t('patient.profile.googleOnly', 'You sign in with Google. To also sign in with a password, use "Forgot password" on the login page.')}
+        </p>
+      )}
+
+      {profile.hasPassword !== false && (
       <form onSubmit={savePassword} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 space-y-3">
         <h2 className="flex items-center gap-2 font-semibold text-gray-900 dark:text-white"><KeyRound size={18} className="text-[#007a55]" /> {t('patient.profile.changePassword', 'Change password')}</h2>
         <input type="password" autoComplete="current-password" className={inputClass} value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder={t('patient.profile.currentPassword', 'Current password')} aria-label={t('patient.profile.currentPassword', 'Current password')} required disabled={!!actingFor} />
@@ -181,6 +202,8 @@ const PatientProfile = () => {
           </button>
         </div>
       </form>
+      )}
+
     </div>
   );
 };

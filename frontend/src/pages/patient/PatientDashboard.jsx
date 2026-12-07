@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Link, Outlet } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import PatientSidebar from '../../components/patient/PatientSidebar';
 import PatientHeader from '../../components/patient/PatientHeader';
 import { patientService } from '../../services/patientService';
-import { Repeat } from 'lucide-react';
-import { OPEN_STATUSES, PATIENT_DASHBOARD, actingSession, chatSeen } from '../../utils/patient';
+import { Repeat, UserCheck } from 'lucide-react';
+import { OPEN_STATUSES, PATIENT_DASHBOARD, actingSession, chatSeen, currentUser } from '../../utils/patient';
 
 const MESSAGES_POLL_MS = 60000;
 
@@ -17,6 +17,8 @@ const PatientDashboard = () => {
   const [openOrders, setOpenOrders] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const actingFor = actingSession.current();
+  // Accounts created with Google: date of birth, phone etc. are asked before the first order.
+  const [profileComplete, setProfileComplete] = useState(currentUser().profileComplete !== false);
 
   const switchBack = () => {
     actingSession.stop();
@@ -53,6 +55,22 @@ const PatientDashboard = () => {
     }
   }, []);
 
+  // Check with the server (sessions from before this was saved at login don't know).
+  useEffect(() => {
+    patientService.getProfile()
+      .then((res) => {
+        const complete = res.data?.profileComplete !== false;
+        setProfileComplete(complete);
+        try {
+          const user = JSON.parse(localStorage.getItem('user')) || {};
+          localStorage.setItem('user', JSON.stringify({ ...user, profileComplete: complete }));
+        } catch { /* ignore */ }
+      })
+      .catch(() => { /* keep what login said */ });
+  }, []);
+
+  const markProfileComplete = useCallback(() => setProfileComplete(true), []);
+
   useEffect(() => {
     refreshCart();
     refreshOrders();
@@ -81,8 +99,19 @@ const PatientDashboard = () => {
             </button>
           </div>
         )}
+        {!profileComplete && !actingFor && (
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#e6f4ef] dark:bg-[#007a55]/15 text-[#0B5D43] dark:text-[#34d399] px-4 lg:px-8 py-2.5 text-sm" role="status">
+            <span className="flex items-center gap-2">
+              <UserCheck size={16} /> {t('patient.completeProfile.banner', 'Add your date of birth and phone number to start ordering medicines.')}
+            </span>
+            <Link to={`${PATIENT_DASHBOARD}/profile#complete-profile`} className="px-3 py-1 rounded-lg bg-[#007a55] text-white text-xs font-semibold hover:bg-[#006646]">
+              {t('patient.completeProfile.title', 'Finish your profile')}
+            </Link>
+          </div>
+        )}
         <main className="flex-grow p-4 lg:p-8 overflow-y-auto">
-          <Outlet context={{ refreshCart, refreshOrders, refreshMessages, cartCount }} />
+          <Outlet context={{ refreshCart, refreshOrders, refreshMessages, cartCount, profileComplete, markProfileComplete }} />
+
         </main>
       </div>
     </div>

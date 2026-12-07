@@ -99,4 +99,7 @@ export const patientService = {
   getProfile: () => ApiRequest('/auth/profile', { method: 'GET' }),
   /** Change email, phone or password (password needs currentPassword). */
   updateProfile: (changes) => ApiRequest('/profile', { method: 'PATCH', body: JSON.stringify(changes) }),
+  /** First-time details for an account created with Google (date of birth, phone, gender, household role). */
+  completeProfile: (details) => ApiRequest('/auth/complete-profile', { method: 'POST', body: JSON.stringify(details) }),
+
 };

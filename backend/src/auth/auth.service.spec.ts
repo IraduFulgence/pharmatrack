@@ -7,12 +7,14 @@ import crypto from 'node:crypto';
 import { AuthService, calculateAge } from './auth.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { MailService } from '../mail/mail.service.js';
+import { GoogleIdTokenVerifier } from './google-id-token.js';
 
 describe('AuthService', () => {
   let authService: AuthService;
   let mockDb: any;
   let mockJwtService: any;
   let mockMailService: any;
+  let mockGoogle: any;
 
   beforeEach(() => {
     mockDb = {
@@ -29,10 +31,15 @@ describe('AuthService', () => {
       sendPasswordResetEmail: vi.fn().mockResolvedValue(true),
     };
 
+    mockGoogle = {
+      verify: vi.fn().mockResolvedValue({ sub: 'g-123', email: 'aline@gmail.com', name: 'Aline Uwase' }),
+    };
+
     authService = new AuthService(
       mockDb as unknown as DatabaseService,
       mockJwtService as unknown as JwtService,
       mockMailService as unknown as MailService,
+      mockGoogle as unknown as GoogleIdTokenVerifier,
     );
   });
 
@@ -373,6 +380,7 @@ describe('AuthService', () => {
         email: 'john@example.com',
         phoneNumber: '+250788123456',
         role: 'PATIENT',
+        profileComplete: true,
       });
       expect(result.data.redirectTo).toBe('/patient/dashboard');
     });
@@ -797,6 +805,107 @@ describe('AuthService', () => {
       expect(res.success).toBe(true);
       expect(res.data.fullName).toBe('System Admin');
       expect(res.data.role).toBe('ADMIN');
+    });
+  });
+
+  describe('Google sign-in', () => {
+    const googleRow = (extra: Record<string, unknown> = {}) => ({
+      patient_id: '42', full_name: 'Aline Uwase', email: 'aline@gmail.com', phone_number: null,
+      is_active: true, google_linked: true, date_of_birth: null, gender: null, household_role: null, ...extra,
+    });
+
+    it('signs in a patient whose Google account is already connected', async () => {
+      mockDb.query.mockResolvedValueOnce({ rows: [googleRow({ phone_number: '+250788000001', date_of_birth: '1990-01-01', gender: 'Female', household_role: 'FAMILY_HEAD' })] });
+      const res = await authService.googleSignIn('id-token');
+      expect(mockGoogle.verify).toHaveBeenCalledWith('id-token');
+      expect(res.data.token).toBe('mock_jwt_token_123');
+      expect(res.data.user).toMatchObject({ id: 42, role: 'PATIENT', profileComplete: true });
+      expect(mockDb.query.mock.calls[0][1]).toEqual(['g-123']);
+    });
+
+    it('creates a new patient with only name and email, profile incomplete', async () => {
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [] }) // not linked
+        .mockResolvedValueOnce({ rows: [] }) // no patient with this email
+        .mockResolvedValueOnce({ rows: [] }) // no pharmacy/admin with this email
+        .mockResolvedValueOnce({ rows: [googleRow()] }); // insert
+      const res = await authService.googleSignIn('id-token');
+      const insert = mockDb.query.mock.calls[3];
+      expect(insert[0]).toContain('INSERT INTO public.patients');
+      expect(insert[1]).toEqual(['Aline Uwase', 'aline@gmail.com', 'g-123']);
+      expect(res.message).toBe('Account created.');
+      expect(res.data.user.profileComplete).toBe(false);
+    });
+
+    it('asks for the password when the email belongs to an existing patient', async () => {
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [googleRow({ google_linked: false, google_sub: null, has_password: true })] })
+        .mockResolvedValueOnce({ rows: [] });
+      const res = await authService.googleSignIn('id-token');
+      expect(res.data).toMatchObject({ linkRequired: true, linkToken: 'mock_jwt_token_123' });
+      expect(res.data.token).toBeUndefined();
+      // Signed with a separate secret, so it can't be used as a login token.
+      const [payload, options] = mockJwtService.sign.mock.calls[0];
+      expect(payload).toMatchObject({ purpose: 'google-link', patientId: 42, googleSub: 'g-123' });
+      expect(options.secret).toMatch(/:google-link$/);
+      expect(mockDb.query).toHaveBeenCalledTimes(3); // nothing created or changed
+    });
+
+    it('refuses emails that belong to a pharmacy or admin account', async () => {
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ '?column?': 1 }] });
+      await expect(authService.googleSignIn('id-token')).rejects.toThrow(ConflictException);
+    });
+
+    it('connects Google after the right password, and not after a wrong one', async () => {
+      const hash = await bcrypt.hash('Secret@123', 4);
+      mockJwtService.verifyAsync.mockResolvedValue({ purpose: 'google-link', patientId: 42, googleSub: 'g-123', email: 'aline@gmail.com' });
+
+      mockDb.query.mockResolvedValueOnce({ rows: [googleRow({ google_linked: false, google_sub: null, password_hash: hash })] });
+      await expect(authService.googleLink('link', 'wrong')).rejects.toThrow(UnauthorizedException);
+      expect(mockDb.query).toHaveBeenCalledTimes(1);
+
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [googleRow({ google_linked: false, google_sub: null, password_hash: hash, date_of_birth: '1990-01-01', phone_number: '+250788000001', gender: 'Female', household_role: 'SPOUSE' })] })
+        .mockResolvedValueOnce({ rows: [] });
+      const res = await authService.googleLink('link', 'Secret@123');
+      expect(mockDb.query.mock.calls[2][0]).toContain('SET google_sub = $2');
+      expect(mockDb.query.mock.calls[2][1]).toEqual([42, 'g-123']);
+      expect(res.data.token).toBe('mock_jwt_token_123');
+    });
+
+    it('rejects a link token that is not a google-link token', async () => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: 42, role: 'PATIENT' });
+      await expect(authService.googleLink('login-token', 'x')).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('completes the profile with the same 18+ rule as sign-up', async () => {
+      const young = `${new Date().getFullYear() - 10}-01-01`;
+      await expect(authService.completePatientProfile(42, {
+        dateOfBirth: young, phoneNumber: '+250788000001', gender: 'Female', householdRole: 'OTHER_ADULT',
+      })).rejects.toThrow(BadRequestException);
+
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [{ date_of_birth: null, national_id: null }] })
+        .mockResolvedValueOnce({ rows: [] }) // phone free
+        .mockResolvedValueOnce({ rows: [] }) // update
+        .mockResolvedValueOnce({ rows: [googleRow({ date_of_birth: '1990-05-01', phone_number: '+250788000001', gender: 'Female', household_role: 'FAMILY_HEAD', has_password: false, age: 35 })] });
+      const res = await authService.completePatientProfile(42, {
+        dateOfBirth: '1990-05-01', phoneNumber: '+250788000001', gender: 'Female', householdRole: 'FAMILY_HEAD',
+      });
+      expect(mockDb.query.mock.calls[2][0]).toContain('UPDATE public.patients');
+      expect(mockDb.query.mock.calls[2][0]).toContain('date_of_birth IS NULL');
+      expect(res.data.profileComplete).toBe(true);
+    });
+
+    it('does not let a completed profile change its date of birth', async () => {
+      mockDb.query.mockResolvedValueOnce({ rows: [{ date_of_birth: '1990-05-01', national_id: null }] });
+      await expect(authService.completePatientProfile(42, {
+        dateOfBirth: '1985-05-01', phoneNumber: '+250788000001', gender: 'Female', householdRole: 'FAMILY_HEAD',
+      })).rejects.toThrow(BadRequestException);
     });
   });
 });

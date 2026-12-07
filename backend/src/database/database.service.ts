@@ -398,6 +398,13 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         END $$;
       `);
 
+      // Patients who sign in with Google: their Google account ID ("sub", never changes).
+      await this.pool.query(`
+        ALTER TABLE public.patients ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_patients_google_sub ON public.patients (google_sub)
+          WHERE google_sub IS NOT NULL;
+      `);
+
       // Families: a family head or spouse manages the members (with full privileges over them).
       // Children and other dependents often have no phone, so patients' phone becomes optional
       // (still unique; self-registration still requires one).

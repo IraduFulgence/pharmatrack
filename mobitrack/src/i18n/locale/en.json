@@ -100,6 +100,18 @@
             "locationRequired":"Location required",
             "cancel":"Cancel",
             "openSetting":"Open Settings"
+        },
+        "google":{
+            "unavailableTitle":"Google sign-in",
+            "unavailableBody":"Google sign-in is not available in this version of the app yet. Use your phone number or email instead.",
+            "failedTitle":"Google sign-in",
+            "failed":"Google sign-in failed. Please try again.",
+            "linkFailedTitle":"Could not connect Google",
+            "continue":"Continue with Google",
+            "linkTitle":"Connect Google to your account",
+            "linkBody":"{{email}} already has a PharmaTrack account. Enter its password once; after that you can sign in with Google.",
+            "passwordPlaceholder":"Your PharmaTrack password",
+            "connect":"Connect and sign in"
         }
     },
     "homescreen":{
@@ -532,5 +544,31 @@
         "chooseDob":"Choose your date of birth",
         "notNow":"Not now",
         "continue":"Continue"
+    },
+    "completeProfile":{
+        "female":"Female",
+        "male":"Male",
+        "other":"Other",
+        "familyHead":"Family head",
+        "spouse":"Spouse",
+        "otherAdult":"Other adult",
+        "savedTitle":"Profile complete",
+        "savedBody":"You can now order medicines.",
+        "failed":"Could not save your details",
+        "title":"Finish your profile",
+        "intro":"Pharmacies need these details before you can order. Your date of birth is used to check which medicines suit you, and can only be changed later by PharmaTrack support.",
+        "dob":"Date of birth",
+        "chooseDob":"Choose your date of birth",
+        "phone":"Phone number",
+        "phoneFormat":"Use the international format, e.g. +250788123456.",
+        "gender":"Gender",
+        "householdRole":"Household role",
+        "roleHint":"Family heads and spouses can add children and order for them.",
+        "nationalId":"National ID (optional)",
+        "nidFormat":"The National ID has 16 digits.",
+        "save":"Save my details",
+        "beforeOrder":"Add your date of birth and phone number before ordering.",
+        "go":"Add my details",
+        "banner":"Add your date of birth and phone number to start ordering medicines."
     }
 }

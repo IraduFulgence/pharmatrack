@@ -22,6 +22,19 @@ export const authService = {
     return ApiRequest('/auth/profile', { method: 'GET' });
   },
 
+  /** Patient sign-in with a Google ID token. May answer { linkRequired, linkToken } instead of a session. */
+  googleSignIn: async (idToken) => ApiRequest('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ idToken }),
+  }),
+
+  /** Connect Google to an existing account with that account's password. */
+  googleLink: async (linkToken, password) => ApiRequest('/auth/google/link', {
+    method: 'POST',
+    body: JSON.stringify({ linkToken, password }),
+  }),
+
+
   registerPatient: async (patientData) => {
     return ApiRequest('/auth/register/patient', {
       method: 'POST',

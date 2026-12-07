@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
-import { GoogleLogin } from '@react-oauth/google';
+import GoogleSignIn from '../components/auth/GoogleSignIn';
 import { useTranslation } from 'react-i18next';
 import { authService } from '../services/authentication';
 import { afterLogin } from '../utils/guestAge';
@@ -57,12 +57,6 @@ const Login = () => {
     }
   };
 
-  const handleGoogleSuccess = (credentialResponse) => {
-    console.log("Google Login Success:", credentialResponse);
-    
-  };
-
-  
   const handleInputChange = (setter) => (e) => {
     setter(e.target.value);
     if (error) setError(null);
@@ -179,30 +173,9 @@ const Login = () => {
           </button>
         </form>
 
-        {/* OAuth Section */}
-        <div className="mt-6">
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gray-300 dark:border-gray-700"></div>
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-white dark:bg-gray-950 text-gray-500">
-                {t('auth.orContinueWith', 'Or continue with')}
-              </span>
-            </div>
-          </div>
+        {/* Patients can also sign in with Google */}
+        <GoogleSignIn />
 
-          <div className="mt-6 flex justify-center w-full">
-            <GoogleLogin
-              onSuccess={handleGoogleSuccess}
-              onError={() => console.log('Login Failed')}
-              theme="outline"
-              size="large"
-              width="100%"
-              locale="en"
-            />
-          </div>
-        </div>
 
       </div>
     </div>

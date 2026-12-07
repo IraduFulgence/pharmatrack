@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, SafeAreaView,
   Platform, ActivityIndicator, ScrollView, Alert, Image, Modal, Pressable
 } from 'react-native';
 import { Ionicons, FontAwesome5, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import * as ImagePicker from 'expo-image-picker';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,16 @@ export default function ProfileScreen() {
   useEffect(() => {
     fetchProfile();
   }, []);
+
+  // Coming back from "Finish your profile": refresh quietly so the reminder goes away.
+  useFocusEffect(
+    useCallback(() => {
+      if (profile?.profileComplete !== false) return;
+      AuthService.getProfile().then((res) => setProfile(res.data || res)).catch(() => {});
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [profile?.profileComplete]),
+  );
+
 
   const fetchProfile = async () => {
     try {
@@ -150,6 +160,17 @@ export default function ProfileScreen() {
               <Text style={styles.actingLink}>{t('family.switchBack', 'Switch back')}</Text>
             </TouchableOpacity>
           </View>
+        )}
+
+        {profile?.profileComplete === false && !actingFor && (
+          <TouchableOpacity style={styles.completeBanner} onPress={() => router.push('/complete-profile')}>
+            <Ionicons name="person-add-outline" size={20} color="#007a55" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.completeTitle}>{t('completeProfile.title', 'Finish your profile')}</Text>
+              <Text style={styles.completeBody}>{t('completeProfile.banner', 'Add your date of birth and phone number to start ordering medicines.')}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#007a55" />
+          </TouchableOpacity>
         )}
 
         {/* Avatar Section */}
@@ -362,6 +383,19 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  completeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#E6F4EF',
+    borderColor: '#007a55',
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 16,
+  },
+  completeTitle: { fontSize: 15, fontWeight: '700', color: '#0B5D43' },
+  completeBody: { fontSize: 13, color: '#0B5D43', marginTop: 2 },
   container: { flex: 1, backgroundColor: '#F8F9F9' },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

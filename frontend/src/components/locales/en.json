@@ -78,7 +78,23 @@
     "forgotPassword": "Forgot password?",
     "loading": "Signing in...",
     "Buttonsignin": "Sign in",
-    "orContinueWith": "Or continue with"
+    "orContinueWith": "Or continue with",
+    "google": {
+      "failed": "Google sign-in failed. Please try again.",
+      "linkFailed": "Could not connect Google. Please try again.",
+      "signingIn": "Signing in with Google…",
+      "patientsOnly": "Google sign-in is for patients.",
+      "linkTitle": "Connect Google to your account",
+      "linkBody": "{{email}} already has a PharmaTrack account. Enter its password once; after that you can sign in with Google.",
+      "passwordPlaceholder": "Your PharmaTrack password",
+      "connect": "Connect and sign in",
+      "patientSignUp": "Patients: or sign up with"
+    },
+    "haveAccount": "Already have an account?",
+    "loginHere": "Log in",
+    "registeringAs": "I am registering as a:",
+    "idleSignedOut": "You were signed out after 5 minutes without activity. Log in again to continue.",
+    "rememberMe": "Remember me"
   },
   "cta": {
     "title": "Ready to find your medicine?",
@@ -304,7 +320,9 @@
         "FAMILY_HEAD": "Family head",
         "SPOUSE": "Spouse",
         "OTHER_ADULT": "Other adult"
-      }
+      },
+      "googleAndPassword": "You can sign in with Google or with your password.",
+      "googleOnly": "You sign in with Google. To also sign in with a password, use \"Forgot password\" on the login page."
     },
     "header": {
       "myProfile": "My profile",
@@ -496,6 +514,17 @@
       "PARENT": "Parent",
       "SIBLING": "Sibling",
       "OTHER": "Other relative"
+    },
+    "completeProfile": {
+      "error": "Could not save your details.",
+      "title": "Finish your profile",
+      "intro": "Pharmacies need these details before you can order. Your date of birth is used to check which medicines suit you, and can only be changed later by PharmaTrack support.",
+      "choose": "Choose…",
+      "roleHint": "Family heads and spouses can add children and order for them.",
+      "nidHint": "16 digits",
+      "save": "Save my details",
+      "beforeOrder": "Add your date of birth and phone number before ordering.",
+      "banner": "Add your date of birth and phone number to start ordering medicines."
     }
   },
   "guest": {
