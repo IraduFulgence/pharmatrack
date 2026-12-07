@@ -8,6 +8,7 @@ import { FontAwesome5, AntDesign, Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import AuthHeader from "@/components/topheader/auth_header";
 import { AuthService } from "@/src/api/auth/authService";
+import { afterLogin } from '@/src/guest/guestAge';
 export default function LoginScreen() {
   const router = useRouter();
   const { t } = useTranslation();
@@ -66,7 +67,10 @@ export default function LoginScreen() {
       const user = response.data.user;
 
       if (user.role === 'PATIENT') {
-        router.replace('/(tabs)/home');
+        // A guest who chose "Log in" on a medicine goes back to it, now with pharmacies and ordering.
+        const medicineId = afterLogin.take();
+        if (medicineId) router.replace({ pathname: '/product/[id]', params: { id: medicineId } });
+        else router.replace('/(tabs)/home');
       } else if (user.role === 'PHARMACY') {
         Alert.alert(
           t('auth.login.pharmacyAccountTitle', 'Pharmacy account'),

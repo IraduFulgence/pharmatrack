@@ -4,6 +4,7 @@ import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import { GoogleLogin } from '@react-oauth/google';
 import { useTranslation } from 'react-i18next';
 import { authService } from '../services/authentication';
+import { afterLogin } from '../utils/guestAge';
 
 const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
@@ -39,8 +40,9 @@ const Login = () => {
         // Start the inactivity timer fresh for this session.
         localStorage.setItem('lastActivityAt', String(Date.now()));
         
-        // Navigate to the correct dashboard
-        navigate(response.data.redirectTo);
+        // A guest who chose "Log in" on a medicine goes back to it; otherwise their dashboard.
+        const returnTo = response.data.user?.role === 'PATIENT' ? afterLogin.take() : null;
+        navigate(returnTo || response.data.redirectTo);
       } else {
         throw new Error("Invalid response from server.");
       }

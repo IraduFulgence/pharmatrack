@@ -6,10 +6,12 @@ import { View, StyleSheet, Text, Platform, SafeAreaView, ScrollView, TouchableOp
  import GuestHeader from "@/components/topheader/header";
 import { useTranslation } from "react-i18next";
 import { useOnboardingStore } from "@/hooks/onBoarding";
+import { useRouter } from "expo-router";
 
 export default function SecondScreen(){
 
     const {t} = useTranslation();
+    const router = useRouter();
     const completeonBoarding = useOnboardingStore((state)=> state.completeOnboarding);
     const handleContinue = async () =>{
         await completeonBoarding();
@@ -93,6 +95,16 @@ export default function SecondScreen(){
               <Text style={styles.signInLink}>{t('welcome.secondScreen.signinMessage')}</Text>
             </TouchableOpacity>
           </View>
+
+          {/* Search medicines first, no account needed */}
+          <TouchableOpacity
+            style={styles.guestLink}
+            onPress={() => router.push('/guest')}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+          >
+            <Text style={styles.guestLinkText}>{t('welcome.secondScreen.browseAsGuest', 'Browse medicines without an account')}</Text>
+          </TouchableOpacity>
                 </View>
             {/* end of bottom area */}
         </ScrollView>
@@ -270,6 +282,19 @@ headerTitle:{
     fontSize: 18,
     fontWeight: '600',
     color: '#176B57',
+  },
+
+  guestLink: {
+    alignSelf: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+
+  guestLinkText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#475467',
+    textDecorationLine: 'underline',
   },
 
 

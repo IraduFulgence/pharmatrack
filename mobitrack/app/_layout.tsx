@@ -39,6 +39,7 @@ export default function RootLayout() {
     <Stack screenOptions={{ headerShown: false }}>
        <Stack.Screen name="welcome" />
        <Stack.Screen name="auth" />
+       <Stack.Screen name="guest" />
        <Stack.Screen name="(tabs)" />
     </Stack>
   );

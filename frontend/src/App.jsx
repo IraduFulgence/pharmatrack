@@ -28,6 +28,9 @@ import ContactSection from './components/contact';
 // admin pages
 import AdminDashboardOverView from './pages/admin/dashboardoverview';
 import AdminDashboard from './pages/admin/dashboard';
+// guest pages (no account needed)
+import GuestMarketplace from './pages/guest/GuestMarketplace';
+import GuestMedicine from './pages/guest/GuestMedicine';
 // patient pages
 import PatientDashboard from './pages/patient/PatientDashboard';
 import PatientOverview from './pages/patient/PatientOverview';
@@ -104,6 +107,9 @@ function App() {
         <Route path="/" element={<Layout><Home /></Layout>} />
         <Route path="/login" element={<Layout><Login /></Layout>} />
         <Route path="/register" element={<Layout><Register /></Layout>} />
+        {/* guests can search medicines without an account */}
+        <Route path="/medicines" element={<Layout><GuestMarketplace /></Layout>} />
+        <Route path="/medicines/:medicineId" element={<Layout><GuestMedicine /></Layout>} />
         
         <Route path="/pending-verification" element={<PendingVerification />} />
         <Route path="/activate-account" element={<Layout><ActivateAccount /></Layout>} />

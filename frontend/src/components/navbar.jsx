@@ -14,6 +14,7 @@ const Navbar = () => {
     
   const navLinks = [
     { name: t('nav.home'), href: '/' },
+    { name: t('nav.findMedicines', 'Find medicines'), href: '/medicines' },
     { name: t('nav.about'), href: '#' },
     { name: t('nav.howItWorks'), href: '#howitworks' },
     { name: t('nav.contact'), href: '#contact' },
