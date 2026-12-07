@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import PatientSidebar from '../../components/patient/PatientSidebar';
 import PatientHeader from '../../components/patient/PatientHeader';
 import { patientService } from '../../services/patientService';
@@ -10,6 +11,7 @@ const MESSAGES_POLL_MS = 60000;
 
 // Layout for patients: medicines, cart and orders (the same features as the mobile app).
 const PatientDashboard = () => {
+  const { t } = useTranslation();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [openOrders, setOpenOrders] = useState(0);
@@ -71,10 +73,11 @@ const PatientDashboard = () => {
         {actingFor && (
           <div className="flex flex-wrap items-center justify-between gap-3 bg-amber-100 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 px-4 lg:px-8 py-2.5 text-sm" role="status">
             <span className="flex items-center gap-2">
-              <Repeat size={16} /> You are acting for <strong>{actingFor.fullName}</strong>. Orders and prescriptions here are theirs.
+              <Repeat size={16} /> {t('patient.acting.banner', 'You are acting for {{name}}. Orders and prescriptions here are theirs.', { name: actingFor.fullName })}
             </span>
             <button onClick={switchBack} className="px-3 py-1 rounded-lg bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800">
-              Switch back to my account
+              {t('patient.acting.switchBack', 'Switch back to my account')}
+
             </button>
           </div>
         )}

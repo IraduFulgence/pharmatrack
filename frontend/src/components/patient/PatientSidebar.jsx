@@ -1,23 +1,25 @@
 import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { LayoutGrid, Pill, ShoppingCart, Package, FileText, Users, UserCircle, MapPin, MessageSquare, X } from 'lucide-react';
 import logo from '../../assets/logo.png';
 import { PATIENT_DASHBOARD, currentUser } from '../../utils/patient';
 
 const NAV_ITEMS = [
-  { icon: <LayoutGrid size={20} />, label: 'Overview', path: PATIENT_DASHBOARD, end: true },
-  { icon: <Pill size={20} />, label: 'Find medicines', path: `${PATIENT_DASHBOARD}/marketplace` },
-  { icon: <ShoppingCart size={20} />, label: 'Cart', path: `${PATIENT_DASHBOARD}/cart`, badgeKey: 'cart' },
-  { icon: <Package size={20} />, label: 'My orders', path: `${PATIENT_DASHBOARD}/orders`, badgeKey: 'orders' },
-  { icon: <FileText size={20} />, label: 'My prescription', path: `${PATIENT_DASHBOARD}/prescription` },
-  { icon: <MapPin size={20} />, label: 'Pharmacies near me', path: `${PATIENT_DASHBOARD}/pharmacies` },
-  { icon: <MessageSquare size={20} />, label: 'Messages', path: `${PATIENT_DASHBOARD}/messages`, badgeKey: 'messages' },
-  { icon: <Users size={20} />, label: 'My family', path: `${PATIENT_DASHBOARD}/family` },
-  { icon: <UserCircle size={20} />, label: 'Profile', path: `${PATIENT_DASHBOARD}/profile` },
+  { icon: <LayoutGrid size={20} />, key: 'overview', label: 'Overview', path: PATIENT_DASHBOARD, end: true },
+  { icon: <Pill size={20} />, key: 'findMedicines', label: 'Find medicines', path: `${PATIENT_DASHBOARD}/marketplace` },
+  { icon: <ShoppingCart size={20} />, key: 'cart', label: 'Cart', path: `${PATIENT_DASHBOARD}/cart`, badgeKey: 'cart' },
+  { icon: <Package size={20} />, key: 'orders', label: 'My orders', path: `${PATIENT_DASHBOARD}/orders`, badgeKey: 'orders' },
+  { icon: <FileText size={20} />, key: 'prescription', label: 'My prescription', path: `${PATIENT_DASHBOARD}/prescription` },
+  { icon: <MapPin size={20} />, key: 'pharmacies', label: 'Pharmacies near me', path: `${PATIENT_DASHBOARD}/pharmacies` },
+  { icon: <MessageSquare size={20} />, key: 'messages', label: 'Messages', path: `${PATIENT_DASHBOARD}/messages`, badgeKey: 'messages' },
+  { icon: <Users size={20} />, key: 'family', label: 'My family', path: `${PATIENT_DASHBOARD}/family` },
+  { icon: <UserCircle size={20} />, key: 'profile', label: 'Profile', path: `${PATIENT_DASHBOARD}/profile` },
 ];
 
 const PatientSidebar = ({ isOpen, setIsOpen, badges = {} }) => {
   const user = currentUser();
+  const { t } = useTranslation();
 
   return (
     <>
@@ -37,20 +39,20 @@ const PatientSidebar = ({ isOpen, setIsOpen, badges = {} }) => {
             </div>
             <span className="text-xl font-bold text-gray-900 dark:text-white tracking-tight">Pharmatrack</span>
           </Link>
-          <button onClick={() => setIsOpen(false)} className="ml-auto lg:hidden text-gray-500" aria-label="Close menu">
+          <button onClick={() => setIsOpen(false)} className="ml-auto lg:hidden text-gray-500" aria-label={t('patient.menu.close', 'Close menu')}>
             <X size={24} />
           </button>
         </div>
 
         <div className="p-4">
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 shadow-sm">
-            <h3 className="text-sm font-bold text-gray-900 dark:text-white truncate">{user.fullName || 'Patient'}</h3>
-            <p className="text-xs text-gray-500 truncate">Patient{user.phoneNumber ? ` · ${user.phoneNumber}` : ''}</p>
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white truncate">{user.fullName || t('patient.role', 'Patient')}</h3>
+            <p className="text-xs text-gray-500 truncate">{t('patient.role', 'Patient')}{user.phoneNumber ? ` · ${user.phoneNumber}` : ''}</p>
           </div>
         </div>
 
         <div className="flex-grow overflow-y-auto px-4 py-2">
-          <p className="px-2 text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">My health</p>
+          <p className="px-2 text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{t('patient.menu.myHealth', 'My health')}</p>
           <nav className="space-y-1">
             {NAV_ITEMS.map((item) => (
               <NavLink
@@ -69,7 +71,8 @@ const PatientSidebar = ({ isOpen, setIsOpen, badges = {} }) => {
                   <>
                     <div className="flex items-center gap-3">
                       <span className={isActive ? 'text-[#007a55] dark:text-[#34d399]' : 'text-gray-400'}>{item.icon}</span>
-                      {item.label}
+                      {t(`patient.menu.${item.key}`, item.label)}
+
                     </div>
                     {item.badgeKey && badges[item.badgeKey] > 0 && (
                       <span className="bg-[#007a55] text-white text-xs font-bold px-2 py-0.5 rounded-full">

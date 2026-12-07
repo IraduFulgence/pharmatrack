@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Menu, Search, ShoppingCart, LogOut, ChevronDown, UserCircle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { PATIENT_DASHBOARD, actingSession, currentUser } from '../../utils/patient';
+import LanguageSwitcher from '../LanguageSwitcher';
 
 const initials = (name) => {
   if (!name) return '?';
@@ -11,6 +13,7 @@ const initials = (name) => {
 
 const PatientHeader = ({ setIsOpen, cartCount = 0 }) => {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const user = currentUser();
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -39,7 +42,7 @@ const PatientHeader = ({ setIsOpen, cartCount = 0 }) => {
 
   return (
     <header className="h-20 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between gap-4 px-4 lg:px-8">
-      <button onClick={() => setIsOpen(true)} className="lg:hidden text-gray-500" aria-label="Open menu">
+      <button onClick={() => setIsOpen(true)} className="lg:hidden text-gray-500" aria-label={t('patient.menu.open', 'Open menu')}>
         <Menu size={24} />
       </button>
 
@@ -52,17 +55,18 @@ const PatientHeader = ({ setIsOpen, cartCount = 0 }) => {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search a medicine or what it treats, e.g. headache"
-          aria-label="Search medicines"
+          placeholder={t('patient.header.searchPlaceholder', 'Search a medicine or what it treats, e.g. headache')}
+          aria-label={t('patient.header.searchLabel', 'Search medicines')}
           className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white rounded-lg pl-10 pr-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#007a55]"
         />
       </form>
 
       <div className="flex items-center gap-3 ml-auto">
+        <LanguageSwitcher />
         <Link
           to={`${PATIENT_DASHBOARD}/cart`}
           className="relative p-2 text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-full transition-colors"
-          aria-label={`Cart, ${cartCount} items`}
+          aria-label={t('patient.header.cartLabel', 'Cart, {{count}} items', { count: cartCount })}
         >
           <ShoppingCart size={22} />
           {cartCount > 0 && (
@@ -88,7 +92,7 @@ const PatientHeader = ({ setIsOpen, cartCount = 0 }) => {
           {menuOpen && (
             <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-gray-900 rounded-xl shadow-lg border border-gray-100 dark:border-gray-800 overflow-hidden z-50" role="menu">
               <div className="px-4 py-3 bg-gray-50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-800">
-                <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{user.fullName || 'Patient'}</p>
+                <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{user.fullName || t('patient.role', 'Patient')}</p>
                 <p className="text-xs text-gray-500 truncate mt-0.5">{user.email || user.phoneNumber || ''}</p>
               </div>
               <div className="p-2 space-y-1">
@@ -98,14 +102,15 @@ const PatientHeader = ({ setIsOpen, cartCount = 0 }) => {
                   className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
                   role="menuitem"
                 >
-                  <UserCircle size={16} /> My profile
+                  <UserCircle size={16} /> {t('patient.header.myProfile', 'My profile')}
                 </Link>
                 <button
                   onClick={logout}
                   className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
                   role="menuitem"
                 >
-                  <LogOut size={16} /> Sign out
+                  <LogOut size={16} /> {t('patient.header.signOut', 'Sign out')}
+
                 </button>
               </div>
             </div>

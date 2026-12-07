@@ -19,7 +19,8 @@
             "createMessage":"First create an account to access the nearby pharmacies.",
             "button":"Create account",
             "buttomMessage":"Already have an account?",
-            "signinMessage":"Sign In"
+            "signinMessage":"Sign In",
+            "browseAsGuest":"Browse medicines without an account"
         }
     },
     "auth":{
@@ -502,5 +503,34 @@
         "agesMin":"Ages {{min}}+",
         "agesMax":"Up to age {{max}}",
         "allAges":"All ages"
+    },
+    "guest":{
+        "notForYourAge":"Not suitable for your age",
+        "oneAvailable":"Available at 1 pharmacy",
+        "nAvailable":"Available at {{count}} pharmacies",
+        "title":"Find a medicine",
+        "logIn":"Log in",
+        "searchPlaceholder":"Name, brand, or what it treats",
+        "nothingYet":"No medicines available yet.",
+        "loadError":"Could not load this medicine.",
+        "unlockWhere":"See which pharmacies have it, and where",
+        "unlockDirections":"Get directions to the nearest one",
+        "unlockOrder":"Order and collect when it's ready",
+        "unlockChat":"Message pharmacies",
+        "rxNote":"Prescription needed. You'll give your prescription number or a photo of it when ordering.",
+        "usualDosage":"Usual dosage",
+        "followAdvice":"Follow your doctor's or pharmacist's advice.",
+        "unsuitable":"This medicine isn't suitable for your age. Ask a pharmacist or doctor about alternatives.",
+        "addDob":"Add your date of birth to see whether this medicine is suitable for you.",
+        "addDobButton":"Add date of birth",
+        "noneInStock":"No pharmacy has this medicine in stock right now.",
+        "seeWhere":"See where to get it",
+        "createToUnlock":"Create a free account to:",
+        "createAccount":"Create free account",
+        "welcomeTitle":"Welcome to PharmaTrack",
+        "dobReason":"Your date of birth helps us show medicines suitable for you. It stays on this phone.",
+        "chooseDob":"Choose your date of birth",
+        "notNow":"Not now",
+        "continue":"Continue"
     }
 }

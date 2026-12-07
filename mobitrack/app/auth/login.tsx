@@ -196,7 +196,16 @@ export default function LoginScreen() {
             )}
           </TouchableOpacity>
 
-        
+          {/* Guests can browse the catalogue without an account */}
+          <TouchableOpacity
+            style={styles.guestLink}
+            onPress={() => router.push('/guest')}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+          >
+            <Text style={styles.guestLinkText}>{t('welcome.secondScreen.browseAsGuest', 'Browse medicines without an account')}</Text>
+          </TouchableOpacity>
+
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -299,6 +308,18 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     color: '#101828',
+  },
+  guestLink: {
+    alignSelf: 'center',
+    marginTop: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  guestLinkText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#475467',
+    textDecorationLine: 'underline',
   },
   forgotContainer: {
     alignItems: 'flex-end',

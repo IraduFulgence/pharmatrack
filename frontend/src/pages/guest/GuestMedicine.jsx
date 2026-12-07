@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Pill, Loader2, FileText, Info, Store, UserRound } from 'lucide-react';
 import { publicCatalogueService } from '../../services/publicCatalogueService';
 import MedicineTags from '../../components/patient/MedicineTags';
@@ -11,6 +12,7 @@ import { isPatientSignedIn, useGuestAge } from './useGuestAge';
 
 /** A medicine for visitors without an account: what it is, and how widely it's available. */
 const GuestMedicine = () => {
+  const { t } = useTranslation();
   const { medicineId } = useParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -21,14 +23,14 @@ const GuestMedicine = () => {
     setError('');
     publicCatalogueService.getMedicine(medicineId)
       .then((res) => setData(res.data))
-      .catch((err) => setError(err.message || 'Could not load this medicine.'));
-  }, [medicineId]);
+      .catch((err) => setError(err.message || t('patient.medicine.loadError', 'Could not load this medicine.')));
+  }, [medicineId, t]);
 
   if (isPatientSignedIn()) return <Navigate to={`${PATIENT_DASHBOARD}/medicines/${medicineId}`} replace />;
 
   const back = (
     <Link to="/medicines" className="inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">
-      <ArrowLeft size={16} /> All medicines
+      <ArrowLeft size={16} /> {t('guest.allMedicines', 'All medicines')}
     </Link>
   );
 
@@ -58,14 +60,14 @@ const GuestMedicine = () => {
           {medicine.requires_prescription && (
             <p className="flex items-start gap-2 text-sm text-red-700 bg-red-50 dark:bg-red-500/10 dark:text-red-300 rounded-lg p-3">
               <FileText size={16} className="mt-0.5 shrink-0" />
-              Prescription needed. You'll give your prescription number or a photo of it when ordering.
+              {t('guest.rxNotice', "Prescription needed. You'll give your prescription number or a photo of it when ordering.")}
             </p>
           )}
           {medicine.description && <p className="text-sm text-gray-700 dark:text-gray-300">{medicine.description}</p>}
           {medicine.dosage_notes && fit === 'ok' && (
             <p className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 rounded-lg p-3">
               <Info size={16} className="mt-0.5 shrink-0 text-[#007a55]" />
-              <span><span className="font-semibold">Usual dosage: </span>{medicine.dosage_notes} Follow your doctor's or pharmacist's advice.</span>
+              <span><span className="font-semibold">{t('patient.medicine.usualDosage', 'Usual dosage:')} </span>{medicine.dosage_notes} {t('patient.medicine.followAdvice', "Follow your doctor's or pharmacist's advice.")}</span>
             </p>
           )}
         </div>
@@ -73,13 +75,13 @@ const GuestMedicine = () => {
 
       {fit === 'unsuitable' ? (
         <p className="rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 px-4 py-3 text-sm">
-          This medicine isn't suitable for your age. Ask a pharmacist or doctor about alternatives.
+          {t('guest.unsuitableNotice', "This medicine isn't suitable for your age. Ask a pharmacist or doctor about alternatives.")}
         </p>
       ) : fit === 'unknown' ? (
         <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3">
-          <span>Add your date of birth to see whether this medicine is suitable for you.</span>
+          <span>{t('guest.unknownAge', 'Add your date of birth to see whether this medicine is suitable for you.')}</span>
           <button onClick={guest.ask} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-900 text-white text-xs font-semibold">
-            <UserRound size={14} /> Add date of birth
+            <UserRound size={14} /> {t('guest.addDob', 'Add date of birth')}
           </button>
         </div>
       ) : (
@@ -89,7 +91,9 @@ const GuestMedicine = () => {
             {availability.in_stock ? (
               <div>
                 <p className="font-semibold text-gray-900 dark:text-white">
-                  Available at {availability.pharmacy_count} {availability.pharmacy_count === 1 ? 'pharmacy' : 'pharmacies'}
+                  {availability.pharmacy_count === 1
+                    ? t('guest.availableOne', 'Available at 1 pharmacy')
+                    : t('guest.availableMany', 'Available at {{count}} pharmacies', { count: availability.pharmacy_count })}
                 </p>
                 <p className="text-sm text-gray-600 dark:text-gray-300">
                   {availability.lowest_price === availability.highest_price
@@ -98,7 +102,8 @@ const GuestMedicine = () => {
                 </p>
               </div>
             ) : (
-              <p className="text-sm text-gray-600 dark:text-gray-300">No pharmacy has this medicine in stock right now.</p>
+              <p className="text-sm text-gray-600 dark:text-gray-300">{t('patient.medicine.noneInStock', 'No pharmacy has this medicine in stock right now.')}</p>
+
             )}
           </section>
           {availability.in_stock && <AccountPrompt returnTo={returnTo} />}

@@ -19,7 +19,8 @@
             "createMessage":"Fungura konti ubashe kubona farumasi zikwegereye.",
             "button":"Fungura konti",
             "buttomMessage":"Ufite konti?",
-            "signinMessage":"Injira"
+            "signinMessage":"Injira",
+            "browseAsGuest":"Shaka imiti udafite konti"
         }
     },
     "auth":{
@@ -502,5 +503,34 @@
         "agesMin":"Imyaka {{min}} kuzamura",
         "agesMax":"Kugeza ku myaka {{max}}",
         "allAges":"Imyaka yose"
+    },
+    "guest":{
+        "loadError":"Ntibyakunze kuzana uyu muti.",
+        "notForYourAge":"Ntibikwiye imyaka yawe",
+        "oneAvailable":"Uboneka muri farumasi 1",
+        "nAvailable":"Uboneka muri farumasi {{count}}",
+        "title":"Shaka umuti",
+        "logIn":"Injira",
+        "searchPlaceholder":"Izina, ikirango, cyangwa icyo uvura",
+        "nothingYet":"Nta miti iraboneka.",
+        "unlockWhere":"Urebe farumasi ziwufite n'aho ziherereye",
+        "unlockDirections":"Ubone inzira ijya ku ikwegereye",
+        "unlockOrder":"Utumize kandi uwufate igihe uteguye",
+        "unlockChat":"Wandikire farumasi",
+        "rxNote":"Ordonnance irakenewe. Uzatanga nimero ya ordonnance yawe cyangwa ifoto yayo igihe utumiza.",
+        "usualDosage":"Uko usanzwe ufatwa",
+        "followAdvice":"Kurikiza inama za muganga cyangwa umufarumasiye.",
+        "unsuitable":"Uyu muti ntukwiriye imyaka yawe. Baza umufarumasiye cyangwa muganga indi miti yagusimbura.",
+        "addDob":"Shyiramo itariki y'amavuko yawe urebe niba uyu muti ukwiriye.",
+        "addDobButton":"Shyiramo itariki y'amavuko",
+        "noneInStock":"Nta farumasi ifite uyu muti ubu.",
+        "seeWhere":"Reba aho wawubona",
+        "createToUnlock":"Fungura konti ku buntu kugira ngo:",
+        "createAccount":"Fungura konti ku buntu",
+        "welcomeTitle":"Murakaza neza kuri PharmaTrack",
+        "dobReason":"Itariki y'amavuko yawe idufasha kukwereka imiti ikubereye. Iguma kuri iyi telefoni.",
+        "chooseDob":"Hitamo itariki y'amavuko yawe",
+        "notNow":"Ubu oya",
+        "continue":"Komeza"
     }
 }

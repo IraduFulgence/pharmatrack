@@ -1,4 +1,16 @@
 import { API_BASE_URL } from './api';
+import i18n from '../i18n';
+
+const tr = (key, fallback, options) => i18n.t(key, fallback, options);
+
+/** Labels looked up in the current language each time they are read. */
+const translatedLabels = (prefix, english) => {
+  const out = {};
+  for (const [code, text] of Object.entries(english)) {
+    Object.defineProperty(out, code, { enumerable: true, get: () => tr(`${prefix}.${code}`, text) });
+  }
+  return out;
+};
 
 export const PATIENT_DASHBOARD = '/patient/dashboard';
 
@@ -17,28 +29,28 @@ export const medicineTitle = (m) =>
 export const ageLimitText = ({ min_age_years: min, max_age_years: max }) => {
   const lo = min == null ? null : Number(min);
   const hi = max == null ? null : Number(max);
-  if (lo !== null && hi !== null) return `Ages ${lo}–${hi}`;
-  if (lo !== null) return `From ${lo} years`;
-  if (hi !== null) return `Up to ${hi} years`;
+  if (lo !== null && hi !== null) return tr('patient.age.range', 'Ages {{min}}–{{max}}', { min: lo, max: hi });
+  if (lo !== null) return tr('patient.age.from', 'From {{min}} years', { min: lo });
+  if (hi !== null) return tr('patient.age.upTo', 'Up to {{max}} years', { max: hi });
   return null;
 };
 
 export const ORDER_STATUS = {
-  PENDING: { label: 'Waiting for pharmacy', className: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' },
-  ACCEPTED: { label: 'Being prepared', className: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300' },
-  READY_FOR_COLLECTION: { label: 'Ready for pickup', className: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300' },
-  COMPLETED: { label: 'Collected', className: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' },
-  REJECTED: { label: 'Rejected', className: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300' },
-  CANCELLED: { label: 'Cancelled', className: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400' },
+  PENDING: { get label() { return tr('patient.orderStatus.PENDING', 'Waiting for pharmacy'); }, className: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' },
+  ACCEPTED: { get label() { return tr('patient.orderStatus.ACCEPTED', 'Being prepared'); }, className: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300' },
+  READY_FOR_COLLECTION: { get label() { return tr('patient.orderStatus.READY_FOR_COLLECTION', 'Ready for pickup'); }, className: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300' },
+  COMPLETED: { get label() { return tr('patient.orderStatus.COMPLETED', 'Collected'); }, className: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' },
+  REJECTED: { get label() { return tr('patient.orderStatus.REJECTED', 'Rejected'); }, className: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300' },
+  CANCELLED: { get label() { return tr('patient.orderStatus.CANCELLED', 'Cancelled'); }, className: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400' },
 };
 
 /** Orders still in progress (not finished one way or another). */
 export const OPEN_STATUSES = ['PENDING', 'ACCEPTED', 'READY_FOR_COLLECTION'];
 
-export const PAYMENT_LABEL = {
+export const PAYMENT_LABEL = translatedLabels('patient.payment', {
   CASH_ON_COLLECTION: 'Pay at the pharmacy',
   MOBILE_MONEY: 'Mobile Money',
-};
+});
 
 export const formatDateTime = (value) => {
   if (!value) return '';
@@ -60,20 +72,22 @@ export const formatKm = (km) => {
 
 export const formatMinutes = (min) => {
   const m = Math.max(1, Math.round(Number(min) || 0));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  return m < 60
+    ? tr('patient.time.minutes', '{{m}} min', { m })
+    : tr('patient.time.hoursMinutes', '{{h}} h {{m}} min', { h: Math.floor(m / 60), m: m % 60 });
 };
 
 /** Turn-by-turn wording per OpenRouteService step type. */
-const MANEUVERS = {
+const MANEUVERS = translatedLabels('patient.nav', {
   0: 'Turn left', 1: 'Turn right', 2: 'Turn sharp left', 3: 'Turn sharp right', 4: 'Bear left',
   5: 'Bear right', 6: 'Continue straight', 7: 'Enter the roundabout', 8: 'Exit the roundabout',
   9: 'Make a U-turn', 10: 'Arrive at the pharmacy', 11: 'Head off', 12: 'Keep left', 13: 'Keep right',
-};
+});
 
 export const describeStep = (step) => {
-  if (step.type === 7 && step.exit_number) return `At the roundabout, take exit ${step.exit_number}`;
+  if (step.type === 7 && step.exit_number) return tr('patient.nav.roundaboutExit', 'At the roundabout, take exit {{exit}}', { exit: step.exit_number });
   const action = MANEUVERS[step.type] || step.instruction;
-  return step.name && step.type !== 10 && MANEUVERS[step.type] ? `${action} onto ${step.name}` : action;
+  return step.name && step.type !== 10 && MANEUVERS[step.type] ? tr('patient.nav.onto', '{{action}} onto {{street}}', { action, street: step.name }) : action;
 };
 
 /** Link that opens Google Maps directions in a new tab (backup; no API key needed). */
@@ -192,14 +206,14 @@ export const actingSession = {
   },
 };
 
-export const RELATIONSHIP_LABEL = {
+export const RELATIONSHIP_LABEL = translatedLabels('patient.relationship', {
   HEAD: 'Head of family',
   SPOUSE: 'Spouse',
   CHILD: 'Child',
   PARENT: 'Parent',
   SIBLING: 'Sibling',
   OTHER: 'Other relative',
-};
+});
 
 /** The signed-in user saved at login. */
 export const currentUser = () => {

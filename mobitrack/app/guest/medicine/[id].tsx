@@ -32,7 +32,8 @@ export default function GuestMedicineScreen() {
         setMedicine(res.data.medicine);
         setAvailability(res.data.availability);
       })
-      .catch((err) => setError(err?.message || t('marketplace.loadError', 'Could not load this medicine.')));
+      .catch((err) => setError(err?.message || t('guest.loadError', 'Could not load this medicine.')
+));
   }, [id, t]);
 
   // After logging in or signing up, the patient lands on this medicine with pharmacies and ordering.

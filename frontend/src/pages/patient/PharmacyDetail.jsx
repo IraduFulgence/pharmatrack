@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { MapContainer, TileLayer, Marker, Polyline } from 'react-leaflet';
 import {
   ArrowLeft, MapPin, Phone, MessageCircle, Loader2, Footprints, Car, ExternalLink, Navigation, Pill, Search,
@@ -19,6 +20,7 @@ const straightKm = (a, b) => {
 };
 
 const PharmacyDetail = () => {
+  const { t } = useTranslation();
   const { pharmacyId } = useParams();
   const navigate = useNavigate();
   const { location, status } = useMyLocation();
@@ -36,8 +38,8 @@ const PharmacyDetail = () => {
   useEffect(() => {
     patientService.getPharmacyMedicines(pharmacyId)
       .then((res) => setData(res.data))
-      .catch((err) => setError(err.message || 'Could not load this pharmacy.'));
-  }, [pharmacyId]);
+      .catch((err) => setError(err.message || t('patient.pharmacy.loadError', 'Could not load this pharmacy.')));
+  }, [pharmacyId, t]);
 
   const pharmacy = data?.pharmacy;
   const destination = useMemo(() => {
@@ -75,7 +77,7 @@ const PharmacyDetail = () => {
       const res = await patientService.startChat(Number(pharmacyId));
       navigate(`${PATIENT_DASHBOARD}/messages/${res.data.chat_id}`);
     } catch (err) {
-      setError(err.message || 'Could not open the chat.');
+      setError(err.message || t('patient.pharmacy.chatError', 'Could not open the chat.'));
       setChatBusy(false);
     }
   };
@@ -84,7 +86,7 @@ const PharmacyDetail = () => {
     return (
       <div className="max-w-4xl mx-auto">
         <p className="text-red-600">{error}</p>
-        <Link to={`${PATIENT_DASHBOARD}/pharmacies`} className="mt-3 inline-block text-sm font-medium text-[#007a55]">Back to pharmacies</Link>
+        <Link to={`${PATIENT_DASHBOARD}/pharmacies`} className="mt-3 inline-block text-sm font-medium text-[#007a55]">{t('patient.pharmacy.back', 'Back to pharmacies')}</Link>
       </div>
     );
   }
@@ -101,13 +103,13 @@ const PharmacyDetail = () => {
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">
-        <ArrowLeft size={16} /> Back
+        <ArrowLeft size={16} /> {t('patient.common.back', 'Back')}
       </button>
 
       {/* Header */}
       <section className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 flex flex-col md:flex-row md:items-center gap-4">
         <div className="min-w-0 flex-grow">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{pharmacy.pharmacy_name || 'Pharmacy'}</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{pharmacy.pharmacy_name || t('patient.common.pharmacy', 'Pharmacy')}</h1>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
             {pharmacy.location_address && <span className="flex items-center gap-1"><MapPin size={14} />{pharmacy.location_address}</span>}
             {pharmacy.phone_number && <a href={`tel:${pharmacy.phone_number}`} className="flex items-center gap-1 hover:text-[#007a55]"><Phone size={14} />{pharmacy.phone_number}</a>}
@@ -118,7 +120,7 @@ const PharmacyDetail = () => {
           disabled={chatBusy}
           className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#007a55] text-white text-sm font-semibold hover:bg-[#006646] disabled:opacity-60"
         >
-          {chatBusy ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />} Message the pharmacy
+          {chatBusy ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />} {t('patient.pharmacy.message', 'Message the pharmacy')}
         </button>
       </section>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
@@ -140,7 +142,7 @@ const PharmacyDetail = () => {
                 <Marker position={[destination.latitude, destination.longitude]} icon={pharmacyIcon(true)} />
               </MapContainer>
             ) : (
-              <div className="h-full flex items-center justify-center text-sm text-gray-500">This pharmacy hasn't set its location yet.</div>
+              <div className="h-full flex items-center justify-center text-sm text-gray-500">{t('patient.pharmacy.noLocation', "This pharmacy hasn't set its location yet.")}</div>
             )}
           </div>
 
@@ -150,8 +152,8 @@ const PharmacyDetail = () => {
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     {[
-                      { key: 'walking', label: 'Walk', icon: <Footprints size={16} /> },
-                      { key: 'driving', label: 'Drive', icon: <Car size={16} /> },
+                      { key: 'walking', label: t('patient.pharmacy.walk', 'Walk'), icon: <Footprints size={16} /> },
+                      { key: 'driving', label: t('patient.pharmacy.drive', 'Drive'), icon: <Car size={16} /> },
                     ].map((m) => (
                       <button
                         key={m.key}
@@ -173,13 +175,13 @@ const PharmacyDetail = () => {
                   </div>
 
                   {routeState === 'failed' && (
-                    <p className="text-sm text-amber-700 dark:text-amber-300">The road route isn't available right now; the dashed line shows the direction.</p>
+                    <p className="text-sm text-amber-700 dark:text-amber-300">{t('patient.pharmacy.routeFailed', "The road route isn't available right now; the dashed line shows the direction.")}</p>
                   )}
 
                   {routeState === 'ready' && route?.steps?.length > 0 && (
                     <div>
                       <button onClick={() => setShowSteps((s) => !s)} className="flex items-center gap-2 text-sm font-semibold text-[#007a55]">
-                        <Navigation size={16} /> {showSteps ? 'Hide' : 'Show'} turn-by-turn directions
+                        <Navigation size={16} /> {showSteps ? t('patient.pharmacy.hideSteps', 'Hide turn-by-turn directions') : t('patient.pharmacy.showSteps', 'Show turn-by-turn directions')}
                       </button>
                       {showSteps && (
                         <ol className="mt-3 space-y-2">
@@ -199,7 +201,7 @@ const PharmacyDetail = () => {
                 </>
               ) : (
                 <p className="text-sm text-gray-500">
-                  {status === 'locating' ? 'Finding your location…' : 'Allow location for this site to see the route from where you are.'}
+                  {status === 'locating' ? t('patient.pharmacies.locating', 'Finding your location…') : t('patient.pharmacy.allowLocation', 'Allow location for this site to see the route from where you are.')}
                 </p>
               )}
               <a
@@ -208,7 +210,7 @@ const PharmacyDetail = () => {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-[#007a55]"
               >
-                <ExternalLink size={15} /> Open in Google Maps
+                <ExternalLink size={15} /> {t('patient.pharmacy.openGoogleMaps', 'Open in Google Maps')}
               </a>
             </div>
           )}
@@ -217,21 +219,21 @@ const PharmacyDetail = () => {
         {/* Medicines in stock */}
         <section className="lg:col-span-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl">
           <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800 space-y-3">
-            <h2 className="font-semibold text-gray-900 dark:text-white">In stock here ({data.medicine_count ?? (data.medicines || []).length})</h2>
+            <h2 className="font-semibold text-gray-900 dark:text-white">{t('patient.pharmacy.inStockHere', 'In stock here ({{count}})', { count: data.medicine_count ?? (data.medicines || []).length })}</h2>
             <div className="relative">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 type="search"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter medicines"
-                aria-label="Filter medicines"
+                placeholder={t('patient.pharmacy.filter', 'Filter medicines')}
+                aria-label={t('patient.pharmacy.filter', 'Filter medicines')}
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg pl-9 pr-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#007a55]"
               />
             </div>
           </div>
           {medicines.length === 0 ? (
-            <p className="px-5 py-6 text-sm text-gray-500 text-center"><Pill size={32} className="mx-auto text-gray-300 mb-2" />No medicines to show.</p>
+            <p className="px-5 py-6 text-sm text-gray-500 text-center"><Pill size={32} className="mx-auto text-gray-300 mb-2" />{t('patient.pharmacy.noMedicines', 'No medicines to show.')}</p>
           ) : (
             <ul className="divide-y divide-gray-100 dark:divide-gray-800 max-h-[480px] overflow-y-auto">
               {medicines.map((m) => (
@@ -241,7 +243,8 @@ const PharmacyDetail = () => {
                       <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
                         {medicineTitle(m)}{m.requires_prescription && <span className="ml-1.5 text-[10px] font-bold text-red-600">Rx</span>}
                       </p>
-                      <p className="text-xs text-gray-500">{m.dosage_form || ''}{m.dosage_form ? ' · ' : ''}{m.available_quantity} available</p>
+                      <p className="text-xs text-gray-500">{m.dosage_form || ''}{m.dosage_form ? ' · ' : ''}{t('patient.pharmacy.available', '{{count}} available', { count: m.available_quantity })}</p>
+
                     </div>
                     <span className="text-sm font-semibold text-[#007a55] whitespace-nowrap">{formatRwf(m.lowest_price)}</span>
                   </Link>
