@@ -1,2 +1,6 @@
 config.bat
 node_modules
+.env
+/backend/.env
+/frontend/.env
+/mobitrack/.env
