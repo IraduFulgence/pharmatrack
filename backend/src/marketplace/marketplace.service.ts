@@ -12,6 +12,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { PatientsService } from '../patients/patients.service.js';
 import { UploadService } from '../upload/upload.service.js';
 import { rankByFuzzy } from '../common/utils/fuzzy-match.js';
+import { matchPrescriptionText, type CatalogueEntry } from '../common/utils/prescription-match.js';
 import { CacheService, CACHE_TTL, CATALOGUE_CACHE } from '../cache/cache.service.js';
 import { ageOn } from '../common/utils/age.js';
 import { ageLimitProblems } from '../common/utils/age-limits.js';
@@ -332,6 +333,44 @@ export class MarketplaceService {
   /**
    * Compare pharmacies offering a particular medicine.
    */
+  /**
+   * Medicines named in the text read from a prescription photo (the photo itself stays on the
+   * patient's phone or browser). Used to fill in the search box. Works for guests too.
+   */
+  async matchPrescriptionText(text: string) {
+    const cleaned = String(text ?? '').slice(0, 5000);
+    if (!cleaned.trim()) {
+      return { success: true, message: 'No text to read.', data: { matches: [] } };
+    }
+    const catalogue = await this.cached('prescription-dictionary', async () => {
+      // The global catalogue (what search shows), and whether each is in stock somewhere.
+      const res = await this.databaseService.query(
+        `SELECT medicine_id, medicine_name, generic_name, brand_name, strength,
+                ${IN_STOCK_SOMEWHERE} AS in_stock
+         FROM public.medicines
+         WHERE pharmacy_id IS NULL OR ${IN_STOCK_SOMEWHERE}`,
+      );
+      return res.rows as CatalogueEntry[];
+    });
+    const matches = matchPrescriptionText(cleaned, catalogue);
+    return {
+      success: true,
+      message: matches.length
+        ? `Found ${matches.length} medicine${matches.length === 1 ? '' : 's'} on the prescription.`
+        : 'No medicines from our catalogue were found on the prescription.',
+      data: {
+        matches: matches.map((m) => ({
+          query: m.query,
+          matchedText: m.matchedText,
+          strength: m.strength,
+          medicineIds: m.medicineIds,
+          inStock: m.inStock,
+          exact: m.score === 0,
+        })),
+      },
+    };
+  }
+
   async getMedicinePharmacies(medicineId: number) {
     if (!Number.isSafeInteger(medicineId) || medicineId <= 0) {
       throw new BadRequestException('Invalid medicine ID.');

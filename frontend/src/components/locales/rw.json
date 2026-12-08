@@ -564,5 +564,20 @@
       "notNow": "Ubu oya",
       "continue": "Komeza"
     }
+  },
+  "rxScan": {
+    "title": "Sikana ordonnance",
+    "button": "Sikana ordonnance",
+    "readingProgress": "Turasoma ordonnance… {{percent}}%",
+    "matching": "Turashaka imiti…",
+    "found": "Kuri ordonnance yawe:",
+    "clear": "Siba ibyabonetse kuri ordonnance",
+    "notInStock": "ntiboneka ubu",
+    "privacy": "Ifoto iguma ku gikoresho cyawe; inyandiko yonyine ni yo ikoreshwa gushaka imiti.",
+    "notImage": "Hitamo ifoto ya ordonnance.",
+    "tooBig": "Hitamo ifoto iri munsi ya MB 10.",
+    "noTextBody": "Fata ifoto ahari urumuri rwinshi, ordonnance yose iri hasi kandi igaragara neza.",
+    "noneBody": "Ntitwabashije guhuza ordonnance n'imiti tuzi. Andika izina ry'umuti aho; ordonnance zanditswe n'intoki zigoye gusoma.",
+    "failedTitle": "Ntibyakunze gusoma ordonnance"
   }
 }
