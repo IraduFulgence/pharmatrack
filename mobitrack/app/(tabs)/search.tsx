@@ -44,13 +44,23 @@ export default function SearchScreen() {
   const { location, hasPermission, requestlocation } = useLocation();
 
   
-  const { initialQuery } = useLocalSearchParams<{ initialQuery?: string }>();
+  // `scan` is set (to a fresh value each time) by the camera icon on the home screen.
+  const { initialQuery, scan: scanRequest } = useLocalSearchParams<{ initialQuery?: string; scan?: string }>();
 
   const [query, setQuery] = useState<string>(
     Array.isArray(initialQuery) ? initialQuery[0] ?? '' : initialQuery ?? ''
   );
   // Scan a prescription photo: the medicines on it go into the search.
   const rx = usePrescriptionScan(setQuery);
+  const handledScanRequest = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!scanRequest || scanRequest === handledScanRequest.current) return;
+    handledScanRequest.current = scanRequest;
+    router.setParams({ scan: '' }); // so coming back to the tab later doesn't scan again
+    rx.scan();
+
+  }, [scanRequest, rx.scan]);
+
   const [results, setResults] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);

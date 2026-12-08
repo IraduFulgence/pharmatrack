@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Test Prescriptions</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&display=swap" rel="stylesheet">
+<style>
+body{background:#eef2f0;font-family:Arial,Helvetica,sans-serif;margin:0;padding:24px 16px;color:#111}
+h1{font-size:20px;margin:0 auto 4px;max-width:1100px} .intro{max-width:1100px;margin:0 auto 20px;color:#444;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;max-width:1100px;margin:auto}
+.sheet{background:#fff;border:1px solid #ccc;border-radius:6px;padding:22px 24px;box-shadow:0 2px 6px #0001;position:relative}
+.tag{font-size:10px;letter-spacing:.08em;color:#b42318;font-weight:bold;margin-bottom:10px}
+header{display:flex;flex-direction:column;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:10px}
+header strong{font-size:18px} header span{font-size:13px;color:#333}
+.patient{font-size:14px;margin:0 0 12px} .rx{font-size:26px;font-weight:bold;font-style:italic;margin:4px 0}
+.line{font-size:18px;margin:8px 0;line-height:1.35}
+.hand .line,.hand .rx{font-family:'Caveat',cursive;font-size:28px;color:#1d2a6b}
+footer{margin-top:22px;font-size:13px}
+.expect{margin-top:18px;padding:10px;background:#ecfdf3;border-radius:6px;font-size:13px;color:#0b5d43}
+@media print{body{background:#fff} .intro,.expect{display:none} .sheet{break-inside:avoid;box-shadow:none}}
+</style></head><body>
+<h1>Test prescriptions for the scan feature</h1>
+<p class="intro">Open this on a computer screen (or print it) and photograph one card with the phone app's camera icon. The green box under each card says what the app should find. Checked against your live catalogue today. The green boxes are hidden when printing.</p>
+<div class="grid"><section class="sheet">
+  <div class="tag">TEST SAMPLE · NOT A REAL PRESCRIPTION</div>
+  <header><strong>PharmaTrack Test Clinic</strong><span>Dr. Test Doctor · Date: 08/12/2026</span></header>
+  <p class="patient">Patient: Test Patient A, 34 yrs</p>
+  <p class="rx">Rx</p><p class="line">1. Amoxicillin 500mg capsules — 1 x 3 / day, 7 days</p><p class="line">2. Paracetamol 500 mg tablets — 2 x 3 / day if pain</p>
+  <footer>Signature: ____________</footer>
+  <div class="expect"><b>1 · Clean typed prescription</b><br>Both in stock. Expect: Amoxicilin 500mg, Paracetamol 500mg</div>
+</section><section class="sheet">
+  <div class="tag">TEST SAMPLE · NOT A REAL PRESCRIPTION</div>
+  <header><strong>PharmaTrack Test Clinic</strong><span>Dr. Test Doctor · Date: 08/12/2026</span></header>
+  <p class="patient">Patient: Test Patient B, 52 yrs</p>
+  <p class="rx">Rx</p><p class="line">1. Ibuprofen 400mg — 1 x 3 / day after meals</p><p class="line">2. Omeprazole 20mg — 1 x 1 / day before breakfast</p><p class="line">3. Paracetamol 500mg — 2 x 3 / day if fever</p>
+  <footer>Signature: ____________</footer>
+  <div class="expect"><b>2 · Some not in stock</b><br>Expect: Ibuprofen and Omeprazole marked “not in stock”, Paracetamol in stock</div>
+</section><section class="sheet">
+  <div class="tag">TEST SAMPLE · NOT A REAL PRESCRIPTION</div>
+  <header><strong>PharmaTrack Test Clinic</strong><span>Dr. Test Doctor · Date: 08/12/2026</span></header>
+  <p class="patient">Patient: Test Patient C, 8 yrs</p>
+  <p class="rx">Rx</p><p class="line">1. Coartem 20/120mg — 4 tabs x 2 / day, 3 days</p><p class="line">2. Ventolin inhaler 100mcg — 2 puffs when needed</p><p class="line">3. Zyrtec 10mg — 1 at night</p>
+  <footer>Signature: ____________</footer>
+  <div class="expect"><b>3 · Brand names</b><br>Expect: Coartem, Ventolin, Zyrtec (all not in stock)</div>
+</section><section class="sheet hand">
+  <div class="tag">TEST SAMPLE · NOT A REAL PRESCRIPTION</div>
+  <header><strong>PharmaTrack Test Clinic</strong><span>Dr. Test Doctor · Date: 08/12/2026</span></header>
+  <p class="patient">Patient: Test Patient D, 61 yrs</p>
+  <p class="rx">Rx</p><p class="line">Metformin 500mg  1 x 2</p><p class="line">Losartan 50mg  1 x 1</p><p class="line">Atorvastatin 20mg  at night</p>
+  <footer>Signature: ____________</footer>
+  <div class="expect"><b>4 · Handwriting style</b><br>Harder to read. Expect: some or all of Metformin, Losartan, Atorvastatin</div>
+</section></div></body></html>
