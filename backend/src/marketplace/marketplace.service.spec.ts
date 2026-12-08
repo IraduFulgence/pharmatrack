@@ -112,3 +112,30 @@ describe('MarketplaceService.createOrder prescriptions', () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 });
+
+describe('MarketplaceService.matchPrescriptionText', () => {
+  const catalogue = [
+    { medicine_id: 1, medicine_name: 'Paracetamol 500mg', generic_name: 'Paracetamol', brand_name: null, strength: '500mg', in_stock: true },
+    { medicine_id: 3, medicine_name: 'Amoxicillin 500mg Capsules', generic_name: 'Amoxicillin', brand_name: null, strength: '500mg', in_stock: false },
+  ];
+
+  it('finds the medicines named in OCR text, in order, with stock and strength', async () => {
+    const db = { query: vi.fn().mockResolvedValue({ rows: catalogue }) };
+    const service = new MarketplaceService(db as any, {} as any, {} as any);
+    const res: any = await service.matchPrescriptionText('Dr. Uwera\nAmoxici11in 500 mg x3\nParacetam0l if pain');
+    expect(res.data.matches).toEqual([
+      expect.objectContaining({ query: 'Amoxicillin', strength: '500mg', inStock: false, medicineIds: [3] }),
+      expect.objectContaining({ query: 'Paracetamol', inStock: true, medicineIds: [1] }),
+    ]);
+    // Only names and IDs come back; the text itself isn't echoed or stored.
+    expect(JSON.stringify(res)).not.toContain('Uwera');
+  });
+
+  it('answers empty text without touching the database', async () => {
+    const db = { query: vi.fn() };
+    const service = new MarketplaceService(db as any, {} as any, {} as any);
+    const res: any = await service.matchPrescriptionText('   ');
+    expect(res.data.matches).toEqual([]);
+    expect(db.query).not.toHaveBeenCalled();
+  });
+});

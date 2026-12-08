@@ -564,5 +564,20 @@
       "notNow": "Plus tard",
       "continue": "Continuer"
     }
+  },
+  "rxScan": {
+    "title": "Scanner une ordonnance",
+    "button": "Scanner l'ordonnance",
+    "readingProgress": "Lecture de l'ordonnance… {{percent}} %",
+    "matching": "Recherche des médicaments…",
+    "found": "Sur votre ordonnance :",
+    "clear": "Effacer les résultats de l'ordonnance",
+    "notInStock": "pas en stock",
+    "privacy": "La photo reste sur votre appareil ; seul le texte sert à trouver les médicaments.",
+    "notImage": "Choisissez une photo de l'ordonnance.",
+    "tooBig": "Choisissez une photo de moins de 10 Mo.",
+    "noTextBody": "Prenez la photo avec un bon éclairage, l'ordonnance entière, à plat et nette.",
+    "noneBody": "Nous n'avons reconnu aucun médicament de notre catalogue. Saisissez plutôt le nom du médicament ; les ordonnances manuscrites sont difficiles à lire.",
+    "failedTitle": "Impossible de lire l'ordonnance"
   }
 }
