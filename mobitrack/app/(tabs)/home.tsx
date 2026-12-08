@@ -25,6 +25,7 @@ import * as SecureStore from "expo-secure-store";
 import { useLocation } from "@/hooks/useLocation";
 import { Pharmacy, pharmacyService } from "@/src/api/pharmacy/pharmacyService";
 import { useTranslation } from "react-i18next";
+import { ScanPrescriptionButton } from "@/components/prescription/PrescriptionScan";
 
 const logo = require("../../assets/images/Green-logo.png");
 
@@ -308,7 +309,13 @@ export default function HomeScreen() {
           <Text style={styles.searchPlaceholder}>
             {t("homescreen.searchPlaceholder")}
           </Text>
+          {/* Opens Search and starts a prescription scan there. */}
+          <ScanPrescriptionButton
+            busy={false}
+            onPress={() => router.push({ pathname: "/search", params: { scan: String(Date.now()) } })}
+          />
         </TouchableOpacity>
+
 
         {/* Redeem Prescription Code */}
         <TouchableOpacity
