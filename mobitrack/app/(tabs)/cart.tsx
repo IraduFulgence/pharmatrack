@@ -13,6 +13,8 @@ import {
 } from '@/src/api/marketplace/marketplaceService';
 import ProductImage from '@/components/marketplace/ProductImage';
 import { AuthService } from '@/src/api/auth/authService';
+import { logPrescriptionText } from '@/src/prescription/readPrescriptionText';
+import { pendingPrescriptionPhoto, rememberCameraPurpose } from '@/src/prescription/pendingPhoto';
 import QuantityInput from '@/components/marketplace/QuantityInput';
 import { FamilyMember, RELATIONSHIP_LABEL, familyService } from '@/src/api/family/familyService';
 
@@ -84,6 +86,9 @@ export default function CartScreen() {
     // A family member's prescription was looked up: order for them (kept if they're in the family).
     const draftFor = prescriptionDraftStore.getFor();
     if (draftFor) setForPatientId(draftFor);
+    // A prescription photo taken just before Android restarted the app.
+    pendingPrescriptionPhoto.take('cart').then((photo) => { if (photo) attachPrescription(photo); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, loadFamily]));
 
   const changeQty = async (item: CartItem, next: number) => {
@@ -139,17 +144,28 @@ export default function CartScreen() {
       quality: 0.7,
       allowsEditing: false,
     };
+    if (source === 'camera') await rememberCameraPurpose('cart');
     const result = source === 'camera'
       ? await ImagePicker.launchCameraAsync(options)
+
       : await ImagePicker.launchImageLibraryAsync(options);
     if (result.canceled || !result.assets?.[0]) return;
-    const asset = result.assets[0];
+    attachPrescription(result.assets[0]);
+  };
+
+  /** Attaches a prescription photo (from the camera, the gallery, or recovered after a restart). */
+  function attachPrescription(asset: ImagePicker.ImagePickerAsset) {
     if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
       Alert.alert(t('cart.photoTooBig', 'Photo too large'), t('cart.photoTooBigBody', 'Choose a photo under 5 MB.'));
       return;
     }
     setRxImage({ uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName });
-  };
+    // Read the text on the prescription (on the phone) and print it to the Metro console.
+    // Runs in the background: the photo is attached straight away either way.
+    logPrescriptionText(asset.uri);
+  }
+
+
 
   /** Accounts created with Google add date of birth, phone etc. before the first order. */
   const askToCompleteProfile = (message?: string) =>

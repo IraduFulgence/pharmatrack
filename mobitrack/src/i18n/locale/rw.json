@@ -570,5 +570,23 @@
         "beforeOrder":"Shyiramo itariki y'amavuko na nimero ya telefoni mbere yo gutumiza.",
         "go":"Shyiramo amakuru yanjye",
         "banner":"Shyiramo itariki y'amavuko na nimero ya telefoni kugira ngo utangire gutumiza imiti."
+    },
+    "rxScan":{
+        "title":"Sikana ordonnance",
+        "body":"Turasoma amazina y'imiti tuyishakire. Ifoto iguma kuri telefoni yawe.",
+        "camera":"Fata ifoto",
+        "gallery":"Hitamo mu mafoto",
+        "reading":"Turasoma ordonnance…",
+        "matching":"Turashaka imiti…",
+        "found":"Kuri ordonnance yawe:",
+        "clear":"Siba ibyabonetse kuri ordonnance",
+        "notInStock":"ntiboneka ubu",
+        "unavailableTitle":"Ntibyakunze gusoma ifoto",
+        "unavailableBody":"Gusoma ordonnance bisaba verisiyo nshya ya porogaramu. Andika izina ry'umuti aho.",
+        "noTextTitle":"Nta nyandiko yabonetse",
+        "noTextBody":"Fata ifoto ahari urumuri rwinshi, ordonnance yose iri hasi kandi igaragara neza.",
+        "noneTitle":"Nta muti wamenyekanye",
+        "noneBody":"Ntitwabashije guhuza ordonnance n'imiti tuzi. Andika izina ry'umuti aho; ordonnance zanditswe n'intoki zigoye gusoma.",
+        "failedTitle":"Ntibyakunze gusoma ordonnance"
     }
 }
