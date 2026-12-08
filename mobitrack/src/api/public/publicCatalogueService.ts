@@ -11,7 +11,23 @@ export interface Availability {
   highest_price: number | null;
 }
 
+/** A medicine found on a prescription photo: what to search for. */
+export interface PrescriptionMatch {
+  query: string;
+  /** The words on the prescription that matched, as read. */
+  matchedText: string;
+  /** Strength written next to it, e.g. "500mg". */
+  strength: string | null;
+  medicineIds: number[];
+  inStock: boolean;
+  exact: boolean;
+}
+
 export const publicCatalogueService = {
+  /** Medicines named in the text read from a prescription photo (only the text is sent). */
+  matchPrescription: async (text: string): Promise<{ message: string; data: { matches: PrescriptionMatch[] } }> =>
+    ApiRequest('/public/prescription-text', { method: 'POST', body: JSON.stringify({ text }) }),
+
   search: async (
     q = '',
     limit = 40,

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Search, X, Pill, Loader2 } from 'lucide-react';
 import { patientService } from '../../services/patientService';
 import MedicineTags from '../../components/patient/MedicineTags';
+import { PrescriptionMatchChips, ScanPrescriptionButton, usePrescriptionScan } from '../../components/prescription/PrescriptionScan';
 import { PATIENT_DASHBOARD, formatRwf, imageUrl, medicineTitle } from '../../utils/patient';
 
 const PAGE_SIZE = 24;
@@ -55,6 +56,8 @@ const Marketplace = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const requestId = useRef(0);
+  // Scan a prescription photo: the medicines on it go into the search.
+  const rxScan = usePrescriptionScan(setDraft);
 
   // Keep the box in sync when the search comes from the header or a link.
   // (Leave the box alone when it already matches, so a space being typed isn't trimmed away.)
@@ -100,7 +103,8 @@ const Marketplace = () => {
         <p className="text-sm text-gray-500 mt-1">{t('patient.marketplace.inStockOnly', 'Only medicines that a pharmacy has in stock right now are shown.')}</p>
       </div>
 
-      <div className="relative max-w-2xl">
+      <div className="flex gap-2 max-w-2xl">
+      <div className="relative flex-grow">
         <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           type="search"
@@ -120,6 +124,12 @@ const Marketplace = () => {
             <X size={18} />
           </button>
         )}
+      </div>
+        <ScanPrescriptionButton scan={rxScan} />
+      </div>
+
+      <div className="max-w-2xl">
+        <PrescriptionMatchChips scan={rxScan} current={draft} onChoose={setDraft} />
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}

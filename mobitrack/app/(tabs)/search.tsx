@@ -11,6 +11,8 @@ import { pharmacyService } from '@/src/api/pharmacy/pharmacyService';
 import { useTranslation } from 'react-i18next';
 import QuantityInput from '@/components/marketplace/QuantityInput';
 import MedicineMeta from '@/components/marketplace/MedicineMeta';
+import { PrescriptionMatchChips, ScanPrescriptionButton } from '@/components/prescription/PrescriptionScan';
+import { usePrescriptionScan } from '@/src/prescription/usePrescriptionScan';
 
 const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
   const R = 6371;
@@ -42,11 +44,23 @@ export default function SearchScreen() {
   const { location, hasPermission, requestlocation } = useLocation();
 
   
-  const { initialQuery } = useLocalSearchParams<{ initialQuery?: string }>();
+  // `scan` is set (to a fresh value each time) by the camera icon on the home screen.
+  const { initialQuery, scan: scanRequest } = useLocalSearchParams<{ initialQuery?: string; scan?: string }>();
 
   const [query, setQuery] = useState<string>(
     Array.isArray(initialQuery) ? initialQuery[0] ?? '' : initialQuery ?? ''
   );
+  // Scan a prescription photo: the medicines on it go into the search.
+  const rx = usePrescriptionScan(setQuery);
+  const handledScanRequest = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!scanRequest || scanRequest === handledScanRequest.current) return;
+    handledScanRequest.current = scanRequest;
+    router.setParams({ scan: '' }); // so coming back to the tab later doesn't scan again
+    rx.scan();
+
+  }, [scanRequest, rx.scan]);
+
   const [results, setResults] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -404,6 +418,7 @@ export default function SearchScreen() {
               <Ionicons name="close-circle" size={20} color="#98A2B3" />
             </TouchableOpacity>
           )}
+          <ScanPrescriptionButton onPress={rx.scan} busy={rx.busy} />
         </View>
         <TouchableOpacity style={styles.rxLink} onPress={() => router.push('/prescription')} activeOpacity={0.8}>
           <Feather name="file-text" size={18} color="#007a55" />
@@ -414,7 +429,16 @@ export default function SearchScreen() {
         </TouchableOpacity>
       </View>
 
+      <PrescriptionMatchChips
+        matches={rx.matches}
+        current={query}
+        onChoose={setQuery}
+        onClear={rx.clear}
+        busyText={rx.status === 'reading' ? t('rxScan.reading', 'Reading the prescription…') : rx.status === 'matching' ? t('rxScan.matching', 'Finding the medicines…') : null}
+      />
+
       {isLoading ? (
+
         <View style={styles.center}>
           <ActivityIndicator size="large" color="#007a55" />
           <Text style={styles.loadingText}>

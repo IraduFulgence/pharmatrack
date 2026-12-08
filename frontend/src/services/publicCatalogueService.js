@@ -9,6 +9,15 @@ export const publicCatalogueService = {
     return ApiRequest(`/public/medicines?${params.toString()}`, { method: 'GET' });
   },
 
+  /**
+   * Medicines named in text read from a prescription photo (the photo stays in the browser).
+   * { matches: [{ query, matchedText, strength, medicineIds, inStock, exact }] }
+   */
+  matchPrescription: (text) => ApiRequest('/public/prescription-text', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  }),
+
   /** { medicine, availability: { in_stock, pharmacy_count, lowest_price, highest_price } } */
   getMedicine: (medicineId) => ApiRequest(`/public/medicines/${medicineId}`, { method: 'GET' }),
 };
