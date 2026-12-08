@@ -1,5 +1,7 @@
-import { Controller, Get, Injectable, Param, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Injectable, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { PrescriptionTextDto } from './prescription-text.dto.js';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { MarketplaceService } from '../marketplace/marketplace.service.js';
 import type { ApiResponse } from '../common/interfaces/api-response.interface.js';
@@ -56,6 +58,17 @@ export class PublicCatalogueController {
   ): Promise<unknown> {
     // Same cached results patients get: medicines, prices from, and how many pharmacies.
     return this.marketplace.getMedicines(q, limit ?? '24', offset);
+  }
+
+  @Post('prescription-text')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Find catalogue medicines in text read from a prescription photo (no account needed)',
+    description: 'The photo is read on the device (OCR); only the text is sent. Returns the names to search for, in prescription order.',
+  })
+  matchPrescription(@Body() dto: PrescriptionTextDto): Promise<unknown> {
+    return this.marketplace.matchPrescriptionText(dto.text);
   }
 
   @Get('medicines/:medicineId')

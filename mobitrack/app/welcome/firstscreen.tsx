@@ -8,6 +8,7 @@ import { router } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/language/languageswitche';
+import { pendingPrescriptionPhoto, recoverPendingCameraPhoto } from '@/src/prescription/pendingPhoto';
 
 const logo = require('../../assets/images/Green-logo.png'); 
 
@@ -22,10 +23,19 @@ export default function SplashScreen() {
     const timer = setTimeout(async () => {
       // Check if user is already logged in
       const token = await SecureStore.getItemAsync('token');
-      
-      if (token) {
+      await recoverPendingCameraPhoto();
+
+      // The app was restarted while a prescription was being photographed: back to that screen.
+      const photoFor = pendingPrescriptionPhoto.purpose();
+      if (photoFor === 'search') {
+        router.replace(token ? '/(tabs)/marketplace' : '/guest');
+      } else if (token && photoFor === 'cart') {
+        router.replace('/(tabs)/cart');
+      } else if (token) {
+
         // Logged in
         router.replace('/(tabs)/home');
+
       } else {
         // Not logged in
         router.replace('/auth/login');

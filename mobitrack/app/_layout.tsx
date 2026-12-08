@@ -5,6 +5,7 @@ import '../src/i18n';
 import { syncLanguageWithI18n } from '@/src/i18n/sync';
 import { useLanguageStore } from '@/src/stores/language';
 import { ActivityIndicator, View, StyleSheet } from 'react-native';
+import { recoverPendingCameraPhoto } from '@/src/prescription/pendingPhoto';
 
 export const unstable_settings = {
   initialRouteName: 'welcome',
@@ -15,9 +16,13 @@ export default function RootLayout() {
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
+    // Android may have restarted the app while the camera was open: keep that photo.
+    recoverPendingCameraPhoto();
+
     const init = async () => {
       // Load saved language from SecureStore
       await hydrate(); 
+
       setIsReady(true);
     };
     init();

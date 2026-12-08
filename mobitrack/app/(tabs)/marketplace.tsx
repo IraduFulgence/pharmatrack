@@ -11,6 +11,8 @@ import {
 } from '@/src/api/marketplace/marketplaceService';
 import ProductImage from '@/components/marketplace/ProductImage';
 import MedicineMeta from '@/components/marketplace/MedicineMeta';
+import { PrescriptionMatchChips, ScanPrescriptionButton } from '@/components/prescription/PrescriptionScan';
+import { usePrescriptionScan } from '@/src/prescription/usePrescriptionScan';
 
 const PAGE_SIZE = 40;
 const GAP = 12;
@@ -23,6 +25,8 @@ export default function MarketplaceScreen() {
   const cardWidth = (width - SIDE * 2 - GAP) / 2;
 
   const [query, setQuery] = useState('');
+  // Scan a prescription photo: the medicines on it go into the search.
+  const rx = usePrescriptionScan(setQuery);
   const [medicines, setMedicines] = useState<CatalogueMedicine[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -117,7 +121,17 @@ export default function MarketplaceScreen() {
         {query.length > 0 && (
           <TouchableOpacity onPress={() => setQuery('')}><Ionicons name="close-circle" size={18} color="#98A2B3" /></TouchableOpacity>
         )}
+        <ScanPrescriptionButton onPress={rx.scan} busy={rx.busy} />
       </View>
+
+      <PrescriptionMatchChips
+        matches={rx.matches}
+        current={query}
+        onChoose={setQuery}
+        onClear={rx.clear}
+        busyText={rx.status === 'reading' ? t('rxScan.reading', 'Reading the prescription…') : rx.status === 'matching' ? t('rxScan.matching', 'Finding the medicines…') : null}
+      />
+
 
       <TouchableOpacity style={styles.rxLink} onPress={() => router.push('/prescription')} activeOpacity={0.8}>
         <MaterialCommunityIcons name="file-document-outline" size={20} color="#007a55" />

@@ -570,5 +570,23 @@
         "beforeOrder":"Add your date of birth and phone number before ordering.",
         "go":"Add my details",
         "banner":"Add your date of birth and phone number to start ordering medicines."
+    },
+    "rxScan":{
+        "title":"Scan a prescription",
+        "found":"On your prescription:",
+        "clear":"Clear prescription results",
+        "notInStock":"not in stock",
+        "unavailableTitle":"Could not read the photo",
+        "unavailableBody":"Reading prescriptions needs the latest version of the app. Type the medicine name instead.",
+        "noTextTitle":"No text found",
+        "noTextBody":"Take the photo in good light, with the whole prescription flat and in focus.",
+        "noneTitle":"No medicines recognised",
+        "noneBody":"We couldn't match the prescription to medicines we know. Type the medicine name instead; handwritten prescriptions are hard to read.",
+        "failedTitle":"Could not read the prescription",
+        "body":"We'll read the medicine names and search for them. The photo stays on your phone.",
+        "camera":"Take a photo",
+        "gallery":"Choose from gallery",
+        "reading":"Reading the prescription…",
+        "matching":"Finding the medicines…"
     }
 }

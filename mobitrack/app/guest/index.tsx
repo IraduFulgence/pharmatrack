@@ -13,6 +13,8 @@ import MedicineMeta from '@/components/marketplace/MedicineMeta';
 import GuestAgeGate from '@/components/guest/GuestAgeGate';
 import { ageSuitability } from '@/src/guest/guestAge';
 import { useGuestAge } from '@/src/guest/useGuestAge';
+import { PrescriptionMatchChips, ScanPrescriptionButton } from '@/components/prescription/PrescriptionScan';
+import { usePrescriptionScan } from '@/src/prescription/usePrescriptionScan';
 
 const PAGE_SIZE = 40;
 const GAP = 12;
@@ -27,6 +29,8 @@ export default function GuestSearchScreen() {
   const guest = useGuestAge();
 
   const [query, setQuery] = useState('');
+  // Scan a prescription photo: the medicines on it go into the search.
+  const rx = usePrescriptionScan(setQuery);
   const [medicines, setMedicines] = useState<CatalogueMedicine[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +117,17 @@ export default function GuestSearchScreen() {
         {query.length > 0 && (
           <TouchableOpacity onPress={() => setQuery('')}><Ionicons name="close-circle" size={18} color="#98A2B3" /></TouchableOpacity>
         )}
+        <ScanPrescriptionButton onPress={rx.scan} busy={rx.busy} />
       </View>
+
+      <PrescriptionMatchChips
+        matches={rx.matches}
+        current={query}
+        onChoose={setQuery}
+        onClear={rx.clear}
+        busyText={rx.status === 'reading' ? t('rxScan.reading', 'Reading the prescription…') : rx.status === 'matching' ? t('rxScan.matching', 'Finding the medicines…') : null}
+      />
+
 
       {loading ? (
         <View style={styles.center}><ActivityIndicator size="large" color="#007a55" /></View>

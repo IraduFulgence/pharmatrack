@@ -558,5 +558,20 @@
       "notNow": "Not now",
       "continue": "Continue"
     }
+  },
+  "rxScan": {
+    "notImage": "Choose a photo of the prescription.",
+    "tooBig": "Choose a photo under 10 MB.",
+    "noTextBody": "Take the photo in good light, with the whole prescription flat and in focus.",
+    "noneBody": "We couldn't match the prescription to medicines we know. Type the medicine name instead; handwritten prescriptions are hard to read.",
+    "failedTitle": "Could not read the prescription",
+    "title": "Scan a prescription",
+    "button": "Scan prescription",
+    "readingProgress": "Reading the prescription… {{percent}}%",
+    "matching": "Finding the medicines…",
+    "found": "On your prescription:",
+    "clear": "Clear prescription results",
+    "notInStock": "not in stock",
+    "privacy": "The photo stays on your device; only the text is used to find medicines."
   }
 }
